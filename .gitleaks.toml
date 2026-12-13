@@ -1,0 +1,8 @@
+title = "Home Energy Hub secret scanning"
+
+[allowlist]
+  description = "Documentation and explicitly fake example values"
+  paths = [
+    '''(^|/)\.env\.example$''',
+    '''(^|/)home-energy\.demo\.json$'''
+  ]

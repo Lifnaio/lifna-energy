@@ -1,0 +1,336 @@
+"""Household-scoped orchestration. Browser GETs only read persisted snapshots."""
+import asyncio
+import hashlib
+import json
+import random
+import threading
+import time
+from functools import wraps
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+from sqlalchemy import select
+from ...db import SessionLocal, SettingRecord, ProviderJob
+from ...config import get_settings
+from ...local_secrets import encrypt, decrypt
+from .store import Store
+from .transport import Transport, GraphQL, ProviderError
+from .queries import DEVICES, DISPATCHES
+from .discovery import discover, selected_points, safe_properties, rate_resources
+from .policy import instant, utc, bounds, costs, rate_at, meter_rate, agreement_at, VERSION
+from . import rewards
+from .schedules import supplier_schedule
+
+_lock=threading.RLock()
+_clients={}
+
+def credentials(household):
+    settings=get_settings()
+    with SessionLocal() as db:
+        row=db.get(SettingRecord,f'octopus_credentials:{household}')
+    if not row: return None
+    try: return json.loads(decrypt(row.value,settings.credentials_key_path) or '{}') or None
+    except ValueError: return None
+
+def clients(household):
+    saved=credentials(household)
+    if not saved: raise ProviderError('not_configured')
+    fingerprint=hashlib.sha256(json.dumps(saved,sort_keys=True).encode()).hexdigest()
+    with _lock:
+        old=_clients.get(household)
+        if not old or old[0]!=fingerprint:
+            transport=Transport(saved['api_key'])
+            _clients[household]=(fingerprint,transport,GraphQL(transport))
+        return saved,_clients[household][1],_clients[household][2]
+
+def test_credentials(number,key):
+    return discover(Transport(key),number)
+
+def exclusive_configuration(operation):
+    @wraps(operation)
+    def wrapped(household,*args,**kwargs):
+        store=Store(household);store.schedule('configuration')
+        owner=store.claim('configuration')
+        if not owner: raise ProviderError('sync_running')
+        try:return operation(household,*args,**kwargs)
+        finally:store.finish('configuration',owner,0)
+    return wrapped
+
+@exclusive_configuration
+def connect(household,number,key):
+    # Verify first: a mistyped replacement never overwrites a working key.
+    properties=test_credentials(number,key)
+    store=Store(household)
+    if any(job['running'] and job['kind']!='configuration' for job in store.jobs()):
+        raise ProviderError('sync_running')
+    with SessionLocal() as db:
+        record=db.get(SettingRecord,f'octopus_credentials:{household}')
+        previous=credentials(household)
+        identity=hashlib.sha256(number.encode()).hexdigest()
+        previous_identity=store.get('connection_identity')
+        if (previous and previous.get('account_number')!=number) or (previous_identity and previous_identity!=identity):
+            raise ValueError('This household already has history for another Octopus account. Use a separate local household account to avoid mixing records.')
+        sealed=encrypt(json.dumps({'account_number':number,'api_key':key}),get_settings().credentials_key_path)
+        if record: record.value=sealed
+        else: db.add(SettingRecord(key=f'octopus_credentials:{household}',value=sealed))
+        db.commit()
+    store.put('connection_identity',identity)
+    store.put('properties',properties)
+    config=store.get('config',default={})
+    active=[p for p in properties if not p.get('moved_out_at')]
+    if not config.get('property_id') and len(active)==1: config['property_id']=active[0]['id']
+    config.setdefault('backfill_days',90);config.setdefault('sync_minutes',60);config.setdefault('overlap_days',7)
+    config.setdefault('billing_policy','unknown');config.setdefault('payment_method','unknown')
+    store.put('config',config)
+    store.put('health',{'connected':True,'state':'queued' if config.get('property_id') else 'select_property','message':'Credentials verified. Select your property, then allow initial sync to finish.','last_success':None})
+    store.schedule('meter');store.schedule('dispatch')
+    return status(household)
+
+@exclusive_configuration
+def configure(household,changes):
+    store=Store(household)
+    if any(job['running'] and job['kind']!='configuration' for job in store.jobs()): raise ProviderError('sync_running')
+    properties=store.get('properties',default=[])
+    if changes.get('property_id') not in {p['id'] for p in properties}: raise ValueError('Choose a discovered property.')
+    if changes.get('device_id') and changes['device_id'] not in {d['id'] for d in store.get('devices',default=[])}: raise ValueError('Choose a discovered device.')
+    old=store.get('config',default={})
+    from .fallback import validate_fallbacks
+    fallbacks=changes.get('tariff_fallbacks',old.get('tariff_fallbacks',[]))
+    validate_fallbacks(fallbacks)
+    allowed={(a['tariff_code'],'export' if p['is_export'] else 'import') for p in selected_points(properties,changes) for a in p['agreements']}
+    if any((r['tariff_code'],r['direction']) not in allowed for r in fallbacks):
+        raise ValueError('Tariff fallback: choose an agreement belonging to the selected property.')
+    if changes.get('policy_effective_from'):
+        datetime.fromisoformat(changes['policy_effective_from'])
+    if changes.get('off_peak_start') == changes.get('off_peak_end') and changes.get('off_peak_start'):
+        raise ValueError('Off-peak start and end must differ.')
+    changed=old.get('property_id')!=changes.get('property_id')
+    store.put('config',{**old,**changes})
+    if changed or changes.get('backfill_days',90)>old.get('backfill_days',90): store.put('cursor',{})
+    if old.get('device_id')!=changes.get('device_id'): store.put('dispatch',{'state':'awaiting_sync','slots':[]})
+    store.schedule('meter',True);store.schedule('dispatch')
+    return status(household)
+
+@exclusive_configuration
+def disconnect(household):
+    store=Store(household)
+    if any(job['running'] and job['kind']!='configuration' for job in store.jobs()): raise ProviderError('sync_running')
+    saved=credentials(household)
+    if saved: store.put('connection_identity',hashlib.sha256(saved['account_number'].encode()).hexdigest())
+    with SessionLocal() as db:
+        record=db.get(SettingRecord,f'octopus_credentials:{household}')
+        if record: db.delete(record);db.commit()
+    with _lock: _clients.pop(household,None)
+    # Retain historical meter/rate records, but never continue scheduling.
+    store.put('health',{'connected':False,'state':'disconnected','message':'Disconnected. Historical records remain local; no new supplier requests will run.'})
+    return status(household)
+
+def status(household):
+    store=Store(household); health=store.get('health',default={}); config=store.get('config',default={})
+    configured=credentials(household) is not None
+    properties=store.get('properties',default=[]);points=selected_points(properties,config)
+    device_state=store.get('device_health',default={'state':'awaiting_sync'})
+    now=datetime.now(timezone.utc)
+    from .policy import LONDON
+    schedules=[]
+    for point in points:
+        if point['is_export']: continue
+        tariff=agreement_at(point,now)
+        schedule=supplier_schedule(tariff or '',now.astimezone(LONDON).date().isoformat())
+        if schedule: schedules.append({'tariff':tariff,**schedule})
+    return {'provider':'Octopus Energy','configured':configured,'connected':bool(configured and health.get('connected')),
+        'automatic_schedules':schedules,
+        'state':health.get('state','not_configured'),'message':health.get('message','Enter your API key and account number. No Octopus password is needed.'),
+        'last_success':health.get('last_success'),'progress':health.get('progress'),'config':config,'properties':safe_properties(properties),'devices':store.get('devices',default=[]),'jobs':store.jobs(),
+        'capabilities':{'consumption':'available' if points else 'select_property','tariffs':store.get('tariff_health',default={'state':'awaiting_sync'})['state'],'export':'available' if any(p['is_export'] for p in points) else 'no_export_meter','smart_charging':device_state['state'],'rewards':'manage_in_octopus'},'rewards':rewards.summary()}
+
+def sync_meter(household,owner,window=None):
+    saved,transport,gql=clients(household);store=Store(household)
+    config=store.get('config',default={});previous=store.get('health',default={})
+    properties=discover(transport,saved['account_number']);store.put('properties',properties)
+    active=[p for p in properties if not p.get('moved_out_at')]
+    if not config.get('property_id') and len(active)==1:
+        config['property_id']=active[0]['id'];store.put('config',config)
+    points=selected_points(properties,config)
+    if not points:
+        store.put('health',{**previous,'connected':True,'state':'select_property','message':'Select a property with electricity meters.'});return
+    now=datetime.now(timezone.utc);cursor=store.get('cursor',default={})
+    start=now-timedelta(days=min(config.get('backfill_days',90),7) if not cursor.get('at') else config.get('backfill_days',90))
+    if cursor.get('at'): start=max(start,instant(cursor['at'])-timedelta(days=config.get('overlap_days',7)))
+    finish=now
+    job_kind='history' if window else 'meter'
+    if window: start,finish=window
+    query={'period_from':utc(start),'period_to':utc(finish),'page_size':100,'order_by':'period'}
+    read_count=0;rate_failures=0
+    for point in points:
+        for meter in point['meters']:
+            path=f"electricity-meter-points/{quote(point['mpan'],safe='')}/meters/{quote(meter['serial'],safe='')}/consumption/"
+            for page in transport.pages(path,query):
+                store.heartbeat(job_kind,owner)
+                batch=[]
+                for row in page:
+                    if row.get('consumption') is None: continue
+                    begin,end=instant(row['interval_start']),instant(row['interval_end'])
+                    if begin<start or end>finish or end<=begin: continue
+                    key=f"{point['mpan']}:{meter['serial']}:{utc(begin)}"
+                    if not agreement_at(point,begin,end): continue
+                    batch.append((key,{'mpan':point['mpan'],'serial':meter['serial'],'direction':'export' if point['is_export'] else 'import','start':utc(begin),'end':utc(end),'source_start':row['interval_start'],'source_end':row['interval_end'],'kwh':str(row['consumption']),'source':'octopus-rest-consumption','fetched_at':utc(now)}))
+                store.put_many('reading',batch);read_count+=len(batch)
+                store.put('health',{**previous,'connected':True,'state':'syncing','progress':read_count,'message':'Importing historical meter intervals…'})
+        for agreement in point['agreements']:
+            if not agreement.get('product'): rate_failures+=1;continue
+            if agreement.get('valid_to') and instant(agreement['valid_to'])<start: continue
+            if agreement.get('valid_from') and instant(agreement['valid_from'])>=finish: continue
+            tariff=agreement['tariff_code']
+            try:
+                resources=rate_resources(transport,agreement)
+            except ProviderError as error:
+                if error.code=='rate_limited': raise
+                rate_failures+=1;continue
+            store.put('rate_resources',{'tariff':tariff,'kinds':list(resources)},key=tariff)
+            for kind, resource in resources.items():
+                if point['is_export'] and kind=='standing': continue
+                try:
+                    # Revisit rate history so a previously unavailable resource can recover.
+                    for page in transport.pages(resource,{'period_from':utc(start if window else now-timedelta(days=config.get('backfill_days',90))),'period_to':utc(finish if window else now+timedelta(days=2)),'page_size':100},private=False):
+                        store.heartbeat(job_kind,owner)
+                        store.put_many('rate',[(f"{tariff}:{kind}:{r['valid_from']}:{r.get('payment_method')}",{'tariff':tariff,'product':agreement['product'],'kind':kind,'valid_from':r['valid_from'],'valid_to':r.get('valid_to'),'payment_method':r.get('payment_method'),'inc_vat':str(r['value_inc_vat']),'exc_vat':str(r.get('value_exc_vat')),'source':'octopus-rest-'+resource,'fetched_at':utc(now)}) for r in page if r.get('value_inc_vat') is not None])
+                except ProviderError as error:
+                    if error.code=='rate_limited': raise
+                    rate_failures+=1
+    if not window and any(p['is_export'] for p in points):
+        from .account_rates import sync_export_rates
+        try:
+            sync_export_rates(store,gql,saved['account_number'],points,now)
+        except ProviderError as error:
+            if error.code=='rate_limited':raise
+            rate_failures+=1
+    from .historical_rates import sync_missing_export
+    export_result=sync_missing_export(store,gql,saved['account_number'],points,start,finish,now,lambda:store.heartbeat(job_kind,owner))
+    if not window: store.put('cursor',{'at':utc(now)})
+    store.put('tariff_health',{'state':'partial' if rate_failures else 'available'})
+    store.put('health',{'connected':True,'state':'ready','progress':read_count,'last_success':utc(now),'message':'Historical meter sync complete. Supplier readings can arrive a day or more late.'})
+    publish_plan(household,'tariff_or_readings_updated')
+    return {'readings':read_count,'rate_failures':rate_failures,**export_result}
+
+def sync_dispatch(household,owner):
+    saved,transport,gql=clients(household);store=Store(household)
+    data,errors=gql.query(DEVICES,{'account':saved['account_number']})
+    raw=data.get('devices')
+    if raw is None:
+        store.put('device_health',{'state':'unavailable','codes':errors});return
+    devices=[{'id':str(d['id']),'name':d.get('name') or 'Registered device','type':d.get('deviceType')} for d in raw if d and d.get('id')]
+    store.put('devices',devices);store.put('device_health',{'state':'partial' if errors else 'available' if devices else 'no_devices','codes':errors})
+    device=store.get('config',default={}).get('device_id')
+    if not device or device not in {d['id'] for d in devices}: return
+    store.heartbeat('dispatch',owner)
+    data,errors=gql.query(DISPATCHES,{'device':device})
+    # Never interpret a failed/partial operation as cancellation.
+    if errors or data.get('flexPlannedDispatches') is None:
+        previous=store.get('dispatch',default={});store.put('dispatch',{**previous,'state':'unavailable'});return
+    now=datetime.now(timezone.utc)
+    slots=[{'start':utc(instant(r['start'])),'end':utc(instant(r['end'])),'planned_kwh':str(r['energyAddedKwh']) if r.get('energyAddedKwh') is not None else None,'type':r['type'],'quality':'planned'} for r in data['flexPlannedDispatches'] if r and instant(r['end'])>now]
+    previous=store.get('dispatch',default={})
+    snapshot={'state':'available','updated_at':utc(now),'device_id':device,'slots':slots,'actual_status':'unknown'}
+    store.put('dispatch',snapshot)
+    if previous.get('slots')!=slots:
+        store.put('dispatch_snapshot',snapshot,key=utc(now))
+        publish_plan(household,'dispatch_changed')
+
+def publish_plan(household,reason):
+    """Replace the observation plan atomically; no command executor is invoked."""
+    store=Store(household);now=datetime.now(timezone.utc)
+    previous=store.get('plan',default={})
+    from .history import insights
+    baseline=insights(selected_points(store.get('properties',default=[]),store.get('config',default={})),store.rows('reading'))
+    plan={'revision':previous.get('revision',0)+1,'supersedes':previous.get('revision'),'reason':reason,'updated_at':utc(now),'expires_at':utc(now+timedelta(minutes=15)),
+          'mode':'observe','commands':[],'demand_baseline':baseline,'ev_authority':'Octopus','confidence':'insufficient_for_device_control',
+          'message':'Octopus manages EV charging. Tariffs and dispatch changes are observed; battery and heating actions require independent fresh telemetry, verified eligibility and authorised controls.'}
+    store.put('plan',plan)
+    store.put('event',{'kind':reason,'starts_at':utc(now),'revision':plan['revision']},key=str(plan['revision']))
+
+def overview(household,period='today',date=None,from_date=None):
+    store=Store(household);config=store.get('config',default={});points=selected_points(store.get('properties',default=[]),config)
+    start,end=bounds(period,date,from_date=from_date);rates=store.rows('rate');readings=store.rows('reading')
+    summary=costs(points,readings,rates,start,end,config,chart_granularity={'today':'hour','week':'day','month':'day','year':'month'}.get(period))
+    from .history import insights, report
+    from .policy import previous_bounds
+    before_start,before_end=previous_bounds(start,end,period)
+    comparison=costs(points,readings,rates,before_start,before_end,config,chart_granularity=summary['chart_granularity'])
+    analysis=insights(points,readings)
+    from .forecast_price import forecast_price
+    analysis['price']=forecast_price(analysis,points,rates,config)
+    now=datetime.now(timezone.utc);current=[];standing=[];future=[];published=[]
+    for point in points:
+        if point['is_export']: continue
+        tariff=agreement_at(point,now)
+        if tariff:
+            for kind in ('standard','day','night','ev_peak','ev_off_peak'):
+                quoted=rate_at(rates,tariff,kind,now,None,config.get('payment_method'))
+                if quoted is not None: published.append({'kind':kind,'rate_pence':str(quoted)})
+            value=meter_rate(rates,tariff,now,None,config)
+            charge=rate_at(rates,tariff,'standing',now,None,config.get('payment_method'))
+            if value is not None: current.append(value)
+            if charge is not None: standing.append(charge)
+            for row in rates:
+                if row['tariff']==tariff and row['kind']=='standard' and row.get('valid_to') and now<instant(row['valid_to'])<=now+timedelta(days=2) and row.get('payment_method') in (None,'',config.get('payment_method')):
+                    future.append({'start':utc(max(now,instant(row['valid_from']))),'end':row['valid_to'],'rate_pence':row['inc_vat']})
+    cheap=min(future,key=lambda r:(float(r['rate_pence']),r['start'])) if future and len(current)==1 else None
+    from .tariff_details import tariff_details
+    from .ev import summary as ev_summary
+    return {'costs':summary,'comparison':comparison,'ev':ev_summary(store,summary,comparison,connected=bool(credentials(household))),'history':report(store),'insights':analysis,'status':status(household),'tariff':{'unit_rate_pence':float(current[0]) if len(current)==1 else None,'standing_charge_pence':float(sum(standing)) if standing else None,'published_rates':published,'next_lowest_published':cheap,'message':'Published meter-rate estimate; confirm payment method and day/night hours in Settings where needed. Smart-charging allocation and bonus eligibility may differ.','policy_version':VERSION},
+            'tariff_details':tariff_details(points,rates,config),
+            'dispatch':store.get('dispatch',default={'state':'select_device','slots':[],'actual_status':'unknown'}),'rewards':rewards.summary(),'plan':store.get('plan',default={'message':'Connect Octopus and select your property to start observation.','mode':'observe','commands':[]})}
+
+def run_job(household,kind):
+    store=Store(household);owner=store.claim(kind)
+    if not owner: return
+    failed=False;delay=3600
+    try:
+        if not credentials(household): return
+        if kind=='meter': sync_meter(household,owner)
+        elif kind=='telemetry':
+            from .telemetry import sync
+            sync(household,owner)
+        elif kind=='history':
+            from .history import run_batch
+            run_batch(household,owner)
+        else: sync_dispatch(household,owner)
+        delay=60 if kind=='telemetry' else 5 if kind=='history' else max(15,store.get('config',default={}).get('sync_minutes',60))*60 if kind=='meter' else 180
+    except Exception as error:
+        failed=True
+        failures=next((j['failures'] for j in store.jobs() if j['kind']==kind),0)
+        delay=min(21600,120*2**min(failures,7))
+        if isinstance(error,ProviderError): delay=max(delay,error.retry_after)
+        code=error.code if isinstance(error,ProviderError) else 'sync_error'
+        if kind=='history':
+            from .history import record_failure
+            record_failure(store,code)
+        elif kind=='telemetry':
+            value=store.get('telemetry',default={})
+            store.put('telemetry',{**value,'property_id':store.get('config',default={}).get('property_id'),'error':code})
+        elif kind=='meter':
+            previous=store.get('health',default={})
+            store.put('health',{**previous,'state':code,'connected':False if code=='credentials_rejected' else previous.get('connected',False),'message':'Sync could not finish. Previous data is retained. Check credentials if rejected; otherwise retry after the scheduled backoff.'})
+        else: store.put('device_health',{'state':'unavailable','codes':[code]})
+    finally:
+        store.finish(kind,owner,delay+(0 if kind=='telemetry' else random.randint(5,30)),failed)
+
+async def worker(stop):
+    while not stop.is_set():
+        with SessionLocal() as db:
+            # Migration: existing encrypted form credentials are enrolled, not exposed.
+            ids=[int(r.key.split(':')[1]) for r in db.scalars(select(SettingRecord).where(SettingRecord.key.like('octopus_credentials:%')))]
+        for household in ids:
+            store=Store(household)
+            if not store.get('config'):
+                store.put('config',{'backfill_days':90,'overlap_days':7,'sync_minutes':60,'billing_policy':'unknown','payment_method':'unknown'})
+            for kind in ('telemetry','meter','dispatch','history'):
+                if kind=='telemetry' and store.get('telemetry_interest',default={}).get('until',0)<time.time():continue
+                if kind=='history':
+                    from .history import runnable
+                    if not runnable(store): continue
+                store.schedule(kind)
+                if stop.is_set(): break
+                await asyncio.to_thread(run_job,household,kind)
+        try: await asyncio.wait_for(stop.wait(),timeout=5)
+        except asyncio.TimeoutError: pass

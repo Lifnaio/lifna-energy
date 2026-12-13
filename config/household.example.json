@@ -1,0 +1,13 @@
+{
+  "label": "Fictional demo household — do not replace with private data",
+  "timezone": "Europe/London",
+  "currency": "GBP",
+  "home_assistant": {
+    "url": "http://homeassistant.local:8123",
+    "temperature_entity": "sensor.example_home_temperature",
+    "room_entities": {}
+  },
+  "comfort": { "minimum_c": 18, "target_c": 19.5 },
+  "battery": { "capacity_kwh": 5, "reserve_percent": 20 },
+  "tariffs": { "standing_charge_pence_per_day": 54, "import": [], "export": [] }
+}

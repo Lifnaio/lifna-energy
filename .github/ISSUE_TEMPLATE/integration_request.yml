@@ -1,0 +1,22 @@
+name: Integration request
+description: Propose a supplier or device integration.
+title: "[Integration]: "
+labels: [integration]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider or device
+    validations:
+      required: true
+  - type: dropdown
+    id: api
+    attributes:
+      label: API basis
+      options: [Official documented API, Official but undocumented/private API, Community integration, Unknown]
+    validations:
+      required: true
+  - type: textarea
+    id: limits
+    attributes:
+      label: Capabilities, limitations, and licensing

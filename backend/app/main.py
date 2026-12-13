@@ -1,0 +1,437 @@
+from pathlib import Path
+import json
+from contextlib import asynccontextmanager
+import asyncio
+from fastapi import Cookie, FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from typing import Literal
+from .integrations.octopus_platform import service as octopus_service
+from .integrations.octopus_platform.transport import ProviderError
+from .integrations.octopus_platform.extension import OctopusExtension
+from .config import get_settings
+from .demo import dashboard
+from .domain.automation import AutomationMode
+from .integrations.home_assistant import HomeAssistantIntegration
+from .integrations.weather import WeatherIntegration
+from .integrations.octopus import OctopusIntegration
+from .local_secrets import decrypt, encrypt
+from .db import Base, engine, SessionLocal, SettingRecord
+from .scheduler import observation_loop
+from .auth import account_for_session, create_account, login, revoke_session
+from .extensions import ExtensionRegistry
+from .integrations.catalog import bundled_plugin_manifests
+
+settings = get_settings()
+extension_registry = ExtensionRegistry(settings.extensions_dir)
+extension_registry.register_bundled(HomeAssistantIntegration())
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Migrations are run by deployment; this keeps a fresh demo usable locally.
+    Base.metadata.create_all(engine)
+    stop = asyncio.Event()
+    task = asyncio.create_task(observation_loop(stop))
+    octopus_task = asyncio.create_task(octopus_service.worker(stop))
+    yield
+    stop.set()
+    await task
+    await octopus_task
+
+
+app = FastAPI(title="lifnaEnergy", version="0.1.0", description="A comfortable home. Smarter energy.", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation_error(_request, error):
+    # Pydantic's default errors include rejected input, which may be an API key.
+    return JSONResponse(status_code=422, content={"detail": "Check the required fields and allowed values.", "fields": [str(item['loc'][-1]) for item in error.errors()]})
+
+
+class Credentials(BaseModel):
+    email: str
+    password: str
+
+
+class OnboardingSelection(BaseModel):
+    weather_plugin_ids: list[str] = []
+    weather_plugin_id: str | None = None  # backwards-compatible with earlier local setup records
+    energy_plugin_id: str | None = None
+    location: dict | None = None
+
+
+class OctopusCredentials(BaseModel):
+    account_number: str = Field(min_length=1, max_length=120)
+    api_key: str = Field(min_length=1, max_length=512)
+
+
+class TariffFallback(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    tariff_code: str = Field(min_length=1, max_length=120)
+    direction: Literal['import','export']
+    start: str = Field(max_length=10)
+    end: str = Field(max_length=10)
+    unit_pence: str = Field(max_length=30)
+    night_pence: str | None = Field(default=None, max_length=30)
+    standing_pence: str | None = Field(default=None, max_length=30)
+    night_start: str | None = Field(default=None, max_length=5)
+    night_end: str | None = Field(default=None, max_length=5)
+
+
+class OctopusConfiguration(BaseModel):
+    property_id: str
+    tariff_fallbacks: list[TariffFallback] = Field(default_factory=list, max_length=50)
+    device_id: str | None = None
+    backfill_days: int = Field(default=90, ge=1, le=365)
+    overlap_days: int = Field(default=7, ge=1, le=30)
+    sync_minutes: int = Field(default=60, ge=15, le=1440)
+    payment_method: Literal['unknown', 'DIRECT_DEBIT', 'NON_DIRECT_DEBIT'] = 'unknown'
+    billing_policy: Literal['unknown', 'published-meter', 'intelligent-unallocated'] = 'unknown'
+    off_peak_start: str | None = Field(default=None, pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
+    off_peak_end: str | None = Field(default=None, pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
+    policy_effective_from: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
+
+
+class OctopusHistoryRequest(BaseModel):
+    prices_only: bool = False
+    mode: Literal['3months','12months','custom','all'] = '12months'
+    start: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
+    end: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
+
+
+@app.get('/api/v1/integrations/octopus/history')
+def octopus_history(lifna_session: str | None = Cookie(default=None)):
+    from .integrations.octopus_platform.history import report
+    return report(octopus_service.Store(require_account(lifna_session).id))
+
+
+@app.post('/api/v1/integrations/octopus/history')
+def start_octopus_history(request: OctopusHistoryRequest, lifna_session: str | None = Cookie(default=None)):
+    from .integrations.octopus_platform.history import start_import
+    return octopus_action(lambda: start_import(require_account(lifna_session).id,**request.model_dump()))
+
+
+@app.post('/api/v1/integrations/octopus/history/{action}')
+def control_octopus_history(action: Literal['pause','cancel','resume','retry'], lifna_session: str | None = Cookie(default=None)):
+    from .integrations.octopus_platform.history import control
+    return octopus_action(lambda: control(require_account(lifna_session).id,action))
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie("lifna_session", token, httponly=True, samesite="lax", secure=False, max_age=14 * 24 * 60 * 60, path="/")
+
+
+@app.post("/api/v1/auth/register")
+def register(credentials: Credentials, response: Response) -> dict:
+    try:
+        account_id, token = create_account(credentials.email, credentials.password)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    set_session_cookie(response, token)
+    return {"id": account_id, "email": credentials.email.strip().lower()}
+
+
+@app.post("/api/v1/auth/login")
+def sign_in(credentials: Credentials, response: Response) -> dict:
+    try:
+        account_id, token = login(credentials.email, credentials.password)
+    except ValueError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+    set_session_cookie(response, token)
+    return {"id": account_id, "email": credentials.email.strip().lower()}
+
+
+@app.post("/api/v1/auth/logout")
+def sign_out(response: Response, lifna_session: str | None = Cookie(default=None)) -> dict:
+    revoke_session(lifna_session)
+    response.delete_cookie("lifna_session", path="/")
+    return {"ok": True}
+
+
+@app.get("/api/v1/auth/me")
+def current_account(lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = account_for_session(lifna_session)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Sign in to access Admin.")
+    return {"id": account.id, "email": account.email}
+
+
+def require_account(lifna_session: str | None):
+    account = account_for_session(lifna_session)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    return account
+
+
+@app.get("/api/v1/onboarding")
+def onboarding_status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = require_account(lifna_session)
+    with SessionLocal() as db:
+        record = db.get(SettingRecord, f"onboarding:{account.id}")
+        return {"complete": record is not None, "selection": record.value if record else None}
+
+
+@app.post("/api/v1/onboarding")
+def complete_onboarding(selection: OnboardingSelection, lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = require_account(lifna_session)
+    value = selection.model_dump_json()
+    with SessionLocal() as db:
+        key = f"onboarding:{account.id}"
+        record = db.get(SettingRecord, key)
+        if record is None:
+            db.add(SettingRecord(key=key, value=value))
+        else:
+            record.value = value
+        db.commit()
+    return {"complete": True}
+
+
+@app.post("/api/v1/onboarding/reset")
+def reset_onboarding(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Return to setup without deleting locally encrypted provider credentials."""
+    account = require_account(lifna_session)
+    with SessionLocal() as db:
+        record = db.get(SettingRecord, f"onboarding:{account.id}")
+        if record:
+            db.delete(record)
+            db.commit()
+    return {"complete": False}
+
+
+@app.get("/api/v1/health")
+def health() -> dict:
+    return {"ok": True, "app": "lifnaEnergy", "demo_mode": settings.demo_mode}
+
+
+@app.get("/api/v1/dashboard")
+def get_dashboard(lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = require_account(lifna_session)
+    result = octopus_service.overview(account.id)
+    costs = result["costs"]
+    return {"mode": "live", "label": "Your connected household",
+            "freshness": {"quality": "historical", "updated_at": result["status"]["last_success"]},
+            "home": {"octopus": result}, "heating": {},
+            "costs": {"available": costs["available"], "message": "Waiting for supplier intervals." if not costs["available"] else "Published meter-rate estimate.",
+                      "today": {"imported": float(costs["import_gbp"]), "standing": float(costs["standing_gbp"]), "export": float(costs["export_gbp"]), "net": float(costs["net_gbp"])},
+                      "interval_count": costs["received_intervals"], "summary": costs}}
+
+
+
+@app.get("/api/v1/demo/dashboard")
+def demo_dashboard() -> dict:
+    """Explicit fictional example, separate from the household dashboard."""
+    if not settings.demo_mode:
+        raise HTTPException(status_code=404, detail="Demo is disabled on this installation.")
+    return dashboard()
+
+
+def weather_for_account(account) -> dict:
+    """Use the confirmed onboarding location without returning its coordinates."""
+    with SessionLocal() as db:
+        record = db.get(SettingRecord, f"onboarding:{account.id}")
+    if record:
+        try:
+            location = json.loads(record.value).get("location") or {}
+            if location.get("latitude") is not None and location.get("longitude") is not None:
+                return WeatherIntegration(location["latitude"], location["longitude"], location.get("timezone") or settings.timezone).current()
+        except (ValueError, TypeError):
+            pass
+    return WeatherIntegration(settings.weather_latitude, settings.weather_longitude, settings.timezone).current()
+
+
+@app.get("/api/v1/integrations")
+async def integrations(lifna_session: str | None = Cookie(default=None)) -> list[dict]:
+    account = require_account(lifna_session)
+    result = []
+    for extension in [*extension_registry.bundled(), OctopusExtension(account.id)]:
+        health = await extension.health()
+        result.append({"id": extension.manifest.id, "name": extension.manifest.name,
+                       "trusted": True, "capabilities": extension.manifest.capabilities,
+                       "health": health.__dict__})
+    for manifest in extension_registry.manifests():
+        if manifest.id not in {item["id"] for item in result}:
+            result.append({"id": manifest.id, "name": manifest.name, "trusted": False,
+                           "capabilities": manifest.capabilities, "health": None})
+    return result
+
+
+@app.get("/api/v1/extensions")
+def extensions() -> list[dict]:
+    """Declarative inventory only; custom code is never executed by this API."""
+    manifests = {manifest.id: manifest for manifest in [*bundled_plugin_manifests(), *extension_registry.manifests()]}
+    def category(manifest_id: str) -> str:
+        if ".weather." in manifest_id:
+            return "Weather"
+        if "octopus" in manifest_id:
+            return "Energy supplier"
+        if any(name in manifest_id for name in ("givenergy", "vaillant", "meross")):
+            return "Devices and controls"
+        return "Integration bridge"
+    return [{"id": manifest.id, "name": manifest.name, "version": manifest.version,
+             "api_version": manifest.api_version, "trusted": manifest.trusted,
+             "capabilities": manifest.capabilities, "supported_devices": manifest.supported_devices,
+             "required_permissions": manifest.required_permissions, "secret_fields": manifest.secret_fields,
+             "execution_location": manifest.execution_location, "documentation": manifest.documentation,
+             "category": category(manifest.id)}
+            for manifest in manifests.values()]
+
+
+def octopus_action(action):
+    try:
+        return action()
+    except ProviderError as error:
+        message = "A sync is running. Please try again shortly." if error.code == "sync_running" else "Octopus did not accept the connection or is temporarily unavailable. Check the account number and API key; your previous configuration is unchanged."
+        raise HTTPException(status_code=409 if error.code == "sync_running" else 400, detail=message) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@app.get("/api/v1/integrations/octopus/status")
+def octopus_status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    return octopus_service.status(require_account(lifna_session).id)
+
+
+@app.get('/api/v1/integrations/octopus/live')
+def octopus_live(lifna_session: str | None = Cookie(default=None)):
+    from .integrations.octopus_platform.telemetry import snapshot
+    account=require_account(lifna_session)
+    return snapshot(octopus_service.Store(account.id),bool(octopus_service.credentials(account.id)))
+
+
+@app.post('/api/v1/integrations/octopus/live/refresh')
+def octopus_live_refresh(lifna_session: str | None = Cookie(default=None)):
+    import time
+    account=require_account(lifna_session);store=octopus_service.Store(account.id)
+    if octopus_service.credentials(account.id):
+        store.put('telemetry_interest',{'until':time.time()+180})
+        # Never advance due time: manual refresh and many tabs share the same budget.
+        store.schedule('telemetry')
+    return octopus_live(lifna_session)
+
+
+@app.get("/api/v1/integrations/octopus/data")
+def octopus_data(period: Literal['today', 'week', 'month', 'year', 'custom'] = 'today', date: str | None = None, start: str | None = None, lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = require_account(lifna_session)
+    if date:
+        from datetime import date as Date
+        try:
+            chosen = Date.fromisoformat(date)
+            if chosen > Date.today(): raise ValueError()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Choose a valid date, no later than today.") from None
+    if period=='custom' and (not start or not date):
+        raise HTTPException(status_code=400,detail='Choose both dates for a custom range.')
+    return octopus_action(lambda: octopus_service.overview(account.id, period, date, start))
+
+
+@app.post("/api/v1/integrations/octopus/test")
+def octopus_test(credentials: OctopusCredentials, lifna_session: str | None = Cookie(default=None)) -> dict:
+    require_account(lifna_session)
+    def check():
+        properties = octopus_service.test_credentials(credentials.account_number.strip(), credentials.api_key.strip())
+        return {"connected": True, "property_count": len(properties), "message": "API key verified. Save to discover devices and begin sync."}
+    return octopus_action(check)
+
+
+@app.post("/api/v1/integrations/octopus/credentials")
+def save_octopus_credentials(credentials: OctopusCredentials, lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = require_account(lifna_session)
+    return octopus_action(lambda: octopus_service.connect(account.id, credentials.account_number.strip(), credentials.api_key.strip()))
+
+
+@app.put("/api/v1/integrations/octopus/config")
+def configure_octopus(configuration: OctopusConfiguration, lifna_session: str | None = Cookie(default=None)) -> dict:
+    return octopus_action(lambda: octopus_service.configure(require_account(lifna_session).id, configuration.model_dump()))
+
+
+@app.post("/api/v1/integrations/octopus/sync")
+def queue_octopus(lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = require_account(lifna_session)
+    store = octopus_service.Store(account.id)
+    store.schedule('meter', True)
+    return {"queued": True, "message": "Sync requested. Existing rate-limit backoff is respected."}
+
+
+@app.delete("/api/v1/integrations/octopus/credentials")
+def disconnect_octopus(lifna_session: str | None = Cookie(default=None)) -> dict:
+    return octopus_action(lambda: octopus_service.disconnect(require_account(lifna_session).id))
+
+
+@app.get("/api/v1/integrations/octopus/consumption")
+def octopus_consumption(days: int = 3, lifna_session: str | None = Cookie(default=None)) -> dict:
+    # Compatibility endpoint: persisted data only; no widget-level provider polling.
+    result = octopus_service.overview(require_account(lifna_session).id)
+    return {"connected": result["status"]["connected"], "total_kwh": result["costs"]["import_kwh"],
+            "interval_count": result["costs"]["received_intervals"], "message": "Historical supplier intervals for today."}
+
+
+@app.get("/api/v1/automation")
+def automation() -> dict:
+    return {"mode": AutomationMode.OBSERVE, "live_commands_allowed": settings.allow_live_commands,
+            "message": "Monitoring only until supported controls are configured and explicitly enabled."}
+
+
+@app.get("/api/v1/weather")
+def weather(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Returns real forecast data only when private coordinates are configured."""
+    account = account_for_session(lifna_session)
+    return weather_for_account(account) if account else WeatherIntegration(settings.weather_latitude, settings.weather_longitude, settings.timezone).current()
+
+
+@app.get("/api/v1/today")
+def today_connections(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Small, privacy-safe view of the real integrations used alongside demo UI."""
+    account = require_account(lifna_session)
+    weather_data = weather_for_account(account)
+    snapshot = octopus_service.overview(account.id)
+    summary = snapshot["costs"]
+    return {
+        "weather": {key: weather_data.get(key) for key in ("provider", "connected", "state", "message", "updated_at", "temperature_c", "weather_code", "tomorrow_high_c", "tomorrow_low_c")},
+        "octopus": {"connected": snapshot["status"]["connected"], "total_kwh": float(summary["import_kwh"]) if summary["import_kwh"] is not None else None, "message": snapshot["status"]["message"]},
+        "tariff": {**snapshot["tariff"], "connected": snapshot["tariff"]["unit_rate_pence"] is not None},
+    }
+
+
+
+@app.get("/api/v1/weather/location")
+def weather_location(query: str) -> dict:
+    """Location lookup only; the caller must ask the household to confirm a result."""
+    results = WeatherIntegration(None, None, settings.timezone).resolve_location(query)
+    provider = results[0].get("provider") if results else "Open-Meteo"
+    return {"results": results,
+            "privacy": f"The entered location is sent to {provider} only to resolve a candidate."}
+
+static_dir = Path(__file__).parents[1] / "static"
+
+def client_route(client_path: str) -> FileResponse:
+    """SPA fallback, excluding API namespaces and missing file requests."""
+    if client_path.split('/')[0] in {"api", "assets", "ui", "brand"} or '.' in client_path:
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(static_dir / "index.html", headers={"Cache-Control": "no-cache"})
+
+if static_dir.exists():
+    app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
+    app.mount("/brand", StaticFiles(directory=static_dir / "brand"), name="brand")
+    app.mount("/ui", StaticFiles(directory=static_dir / "ui"), name="ui")
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest() -> FileResponse:
+        return FileResponse(static_dir / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon() -> FileResponse:
+        return FileResponse(static_dir / "favicon.svg", media_type="image/svg+xml")
+
+    @app.get("/lifnaEnergy-favicon.ico", include_in_schema=False)
+    def ico_favicon() -> FileResponse:
+        return FileResponse(static_dir / "lifnaEnergy-favicon.ico", media_type="image/x-icon")
+
+    @app.get("/")
+    def root() -> FileResponse:
+        return FileResponse(static_dir / "index.html")
+
+    app.add_api_route("/{client_path:path}", client_route, methods=["GET"], include_in_schema=False)

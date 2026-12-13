@@ -1,0 +1,19 @@
+# Dependency licence review
+
+This project is Apache-2.0. The direct runtime/build dependencies selected for the initial release are compatible with that licence:
+
+| Dependency | Purpose | Upstream licence |
+| --- | --- | --- |
+| FastAPI | API framework | MIT |
+| Uvicorn | ASGI server | BSD-3-Clause |
+| SQLAlchemy | persistence | MIT |
+| Alembic | migrations | MIT |
+| Pydantic Settings | configuration | MIT |
+| React / React DOM | interface | MIT |
+| Vite and React plugin | frontend build | MIT |
+| TypeScript | type checking | Apache-2.0 |
+| Vitest | frontend tests | MIT |
+
+Direct dependency licensing was reviewed against the upstream package metadata at the time of selection. Lockfiles record the resolved frontend tree. Before a release, run a fresh automated licence scan for all transitive dependencies, retain every required notice in `NOTICE`, and do not add a dependency whose obligations conflict with Apache-2.0 distribution.
+
+GitHub Actions and Docker base images are not redistributed as part of the application source. Their upstream licence notices remain with their respective projects.

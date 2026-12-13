@@ -1,0 +1,19 @@
+services:
+  lifna-energy:
+    build: .
+    image: lifna-energy
+    ports:
+      - "8000:8000"
+    environment:
+      DEMO_MODE: "true"
+      DATABASE_URL: sqlite:///./data/lifna_energy.db
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - lifna-data:/app/data
+      # Local-only extension manifests and code. Do not mount this in a future hosted backend.
+      - ./extensions:/app/extensions:ro
+
+volumes:
+  lifna-data:

@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes are documented here.
+
+## [Unreleased]
+
+### Fixed
+
+- Export prices now also sync from authenticated account-linked HalfHourlyTariff
+  windows when public Intelligent Flux product resources are unavailable. Exact
+  meter, direction and agreement matching is required; no historical extrapolation.
+- Forecast, cost completeness and chart-data disclosures now use consistent
+  full-width controls with descriptive help, focus states and expanded indicators.
+- Tomorrow's forecast now presents demand and an indicative import price together.
+  Pricing requires full next-day rate coverage and a standing charge, assumes
+  uniform half-hour usage and excludes unforecast export income. Missing prices
+  remain pending rather than zero; method and limitations are expandable.
+- Costs now lead with selected and previous period net subtotals after deducting
+  export income, with import, standing, export income and kWh breakdowns. Missing
+  prices remain unavailable and incomplete totals are explicitly partial.
+- Week charts show all Monday–Sunday dates, distinguish future days from missing
+  readings and load complete historical weeks rather than stopping midweek.
+- Octopus day/night pricing resolves recognised off-peak schedules automatically
+  from dated supplier terms, with timestamped prices taking priority, London DST
+  handling, provenance in settings and no extrapolation into unverified history.
+- URL-backed navigation now retains costs periods, room selection and integration detail pages across reloads, login and browser history.
+- Development and Docker route fallbacks preserve JSON/404 responses for missing APIs and assets.
+- Settings separate connection status, unsaved edits and advanced permissions, retain failed form entries and provide explicit refresh feedback.
+
+### Added
+
+- Stacked meter-rate Costs bars with rate-category totals, standing-charge stripes,
+  full month/year axes and preserved comparison. Current import/export tariff
+  details show available published rates, today's schedule and explicit gaps.
+  No home-only or EV billing split is inferred from whole-house readings.
+- Dated, agreement-scoped manual tariff fallbacks in Octopus settings for import
+  and export, including optional day/night and import standing charges. Supplier
+  rates take priority; affected estimates disclose user-entered pricing.
+- Current and previous-period price/kWh totals inside the chart card, using
+  server-calculated aggregates with partial-data and unavailable-price labels.
+- Export energy and estimated export-income charts with URL-backed import/export
+  selection, previous-period comparison and export-specific completeness markers.
+- Optional URL-persisted previous-period comparison on Costs charts, with paired
+  bars, shared axes, calendar-slot alignment and independent missing-data markers.
+- Restored the teal Costs chart using stored supplier readings and reconstructed
+  import charges, with hourly/daily/monthly grouping, energy toggle, missing-data
+  markers, negative-rate support and an accessible chart data table.
+- Household-scoped Octopus background ingestion, encrypted connection flow, property/device selection, persisted rates/readings, dispatch snapshots, conservative Decimal cost summaries and planner observation events. Optional capabilities and unreconciled billing gaps are explicit.
+
+- Initial open-source release foundation: Apache-2.0 licence, configurable fictional demo, modular integration contract, privacy guidance, Docker deployment, tests, CI, templates, and security documentation.
+- FastAPI backend, React/TypeScript PWA, SQLite/Alembic foundation, deterministic accounting and automation safety gates, and a responsive three-screen fictional demo.
+# Historical Octopus imports
+
+- Added durable recent-first history imports with date presets, pause/cancel/resume,
+  bounded batches, safe retries and actual retrieved-range/gap reporting.
+- Added year/custom cost ranges, equivalent-period comparisons and URL filters.
+- Added complete-day whole-house demand baselines; no inferred device consumption,
+  EV allocation, reconciled bills or attributable savings.

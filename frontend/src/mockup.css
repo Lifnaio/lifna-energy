@@ -1,0 +1,147 @@
+/* Responsive visual layer for the supplied lifnaEnergy mockups. */
+:root { color: #102B4B; background: #F7F7F2; }
+* { box-sizing: border-box; }
+body { background: #F7F7F2; color: #102B4B; font-size: 16px; }
+button, input { font: inherit; }
+button:focus-visible, input:focus-visible { outline: 3px solid #09877E; outline-offset: 3px; }
+.app-shell { width: 100%; min-height: 100vh; background: #F7F7F2; }
+.auth-shell { width: min(100% - 32px, 440px); min-height: 100vh; margin: 0 auto; padding: 12vh 0 48px; display: grid; align-content: center; gap: 20px; }
+.auth-brand { text-align: center; }
+.auth-brand img { width: min(230px, 70vw); }
+.auth-brand p, .auth-copy, .auth-note { color: #627187; line-height: 1.45; }
+.auth-shell .account-panel { margin: 0; padding: 24px; }
+.auth-shell h2 { margin: 0; color: #102B4B; letter-spacing: -.03em; }
+.auth-copy { margin: 0; font-size: .9rem; }
+.auth-note { margin: 0; text-align: center; font-size: .8rem; }
+.onboarding { width: min(100% - 32px, 680px); min-height: 100vh; margin: 0 auto; padding: 8vh 0 48px; display: grid; gap: 16px; }
+.onboarding .card { margin: 0; padding: 24px; }
+.onboarding h2 { margin: 8px 0; letter-spacing: -.03em; }
+.onboarding p { color: #627187; line-height: 1.45; }
+.plugin-options { display: grid; gap: 10px; }
+.plugin-option { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; text-align: left; border: 1px solid #D6E2DF; background: #fff; border-radius: 14px; padding: 13px; color: #102B4B; cursor: pointer; }
+.plugin-option.selected { border: 2px solid #09877E; background: #E3F2EC; }
+.plugin-option small { grid-column: 2; color: #627187; }
+.plugin-tag { grid-row: span 2; align-self: center; color: #08736c; background: #D8EFE7; border-radius: 999px; padding: 4px 7px; font-size: .68rem; font-weight: 800; }
+.postcode-row { display: flex; gap: 10px; align-items: end; margin-top: 14px; }
+.postcode-row label { display: grid; flex: 1; gap: 5px; color: #102B4B; font-size: .78rem; font-weight: 700; }
+.postcode-row input { min-height: 44px; border: 1px solid #CBD8D4; border-radius: 9px; padding: 9px 10px; color: #102B4B; background: #fff; }
+.postcode-row .primary-button { height: 44px; min-height: 44px; white-space: nowrap; }
+.location-options { display: grid; gap: 7px; margin-top: 10px; }
+.location-options button { min-height: 44px; text-align: left; padding: 9px 12px; border: 1px solid #D6E2DF; background: #fff; color: #102B4B; border-radius: 9px; }
+.location-options button.selected { border: 2px solid #09877E; background: #E3F2EC; }
+.location-confirmed { color: #17644E !important; font-weight: 700; }
+@media (max-width: 480px) { .postcode-row { display: grid; align-items: stretch; } .postcode-row .primary-button { width: 100%; } }
+.onboarding-next { justify-self: end; align-self: center; width: auto; height: 48px; min-height: 44px; padding: 0 18px; border-radius: 10px; white-space: nowrap; }
+.setup-credentials { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #d9e5e1; }
+.setup-credentials p { margin: 0; font-size: .88rem; }
+.setup-credentials label { display: grid; gap: 5px; color: #102B4B; font-size: .82rem; font-weight: 700; }
+.setup-credentials input { min-height: 44px; border: 1px solid #CBD8D4; border-radius: 9px; padding: 9px 10px; color: #102B4B; background: #fff; font: inherit; }
+.setup-credentials input:focus { outline: 3px solid rgba(9,135,126,.25); outline-offset: 2px; border-color: #09877e; }
+.refresh-button { min-height: 44px; padding: 0 13px; border: 1px solid #09877e; border-radius: 10px; background: #fff; color: #06756e; font: inherit; font-weight: 750; cursor: pointer; }
+.refresh-button:hover { background: #e3f2ec; }
+.refresh-button:focus-visible { outline: 3px solid rgba(9,135,126,.3); outline-offset: 2px; }
+.refresh-note { margin: -8px 0 2px; color: #627187; font-size: .8rem; line-height: 1.4; }
+.live-cost-note { background: #e3f2ec; }
+.live-cost-note p { margin: 4px 0 0; color: #526681; font-size: .84rem; line-height: 1.4; }
+.live-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.weather-overview, .tariff-overview { display: grid; gap: 5px; }
+.weather-overview { background: #e3f2ec; }
+.weather-overview strong, .tariff-overview strong { color: #102B4B; font-size: 1.45rem; }
+.weather-overview small, .tariff-overview small, .weather-overview p, .tariff-overview p { margin: 0; color: #526681; font-size: .84rem; line-height: 1.4; }
+@media (min-width: 1024px) { .home-layout > .live-overview { grid-column: 1 / -1; } }
+.brand-bar { align-items: center; }
+.brand-lockup { display: flex; align-items: center; gap: 12px; }
+.brand-lockup img { width: 156px; height: auto; mix-blend-mode: normal; }
+.brand-lockup p { display: none; }
+.demo-badge { color: #17644e; background: #E3F2EC; border-radius: 999px; padding: 7px 10px; font-size: .76rem; font-weight: 700; }
+.card { border-radius: 20px; background: #fff; }
+.page-header h2 { color: #102B4B; letter-spacing: -.04em; }
+.section-label, .metric-heading { color: #102B4B; }
+.temperature-card { min-height: 248px; text-align: center; padding: 26px 20px; }
+.temperature-card .section-label { justify-content: center; }
+.temperature-value { color: #102B4B; font-size: clamp(4rem, 19vw, 5.25rem); line-height: 1; letter-spacing: -.09em; }
+.temperature-actions { grid-template-columns: 44px 1fr 44px; align-items: center; }
+.temperature-actions button { width: 44px; height: 44px; border-radius: 50%; }
+.summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.metric-card { min-height: 112px; padding: 17px 14px; }
+.metric-card strong { color: #102B4B; font-size: 1.4rem; }
+.device-row { min-height: 76px; }
+.plan-card { min-height: 142px; }
+.plan-card p, .forecast-card p, .comfort-card p { line-height: 1.4; }
+.suggestion { border-left: 4px solid #09877E; }
+.segmented { background: #EDEEEA; border-radius: 999px; padding: 3px; }
+.segmented button { min-height: 44px; border-radius: 999px; }
+.segmented button.selected { background: #09877E; color: #fff; }
+.cost-chart-card { padding: 22px 16px 14px; }
+.net-cost strong { color: #102B4B; }
+.cost-chart { min-height: 150px; align-items: end; background: repeating-linear-gradient(to bottom, transparent 0 33px, #E1E7E4 34px, transparent 35px); }
+.cost-chart i { background: linear-gradient(180deg, #74BBB4, #09877E); border-radius: 4px 4px 0 0; }
+.breakdown-line, .breakdown-total { min-height: 45px; }
+.reward-note { display: block; border-top: 1px solid #E1E7E4; padding-top: 12px; color: #627187; }
+.empty-card { display: flex; gap: 14px; align-items: flex-start; padding: 22px; }
+.room-row { min-height: 61px; grid-template-columns: 28px minmax(0, 1fr) auto auto 18px; column-gap: 10px; }
+.room-row b { overflow-wrap: anywhere; }
+.history-card, .efficiency-card { padding: 20px; }
+.temperature-chart svg { width: 100%; height: auto; min-height: 145px; }
+.actual-line { stroke: #09877E; stroke-width: 3; fill: none; }
+.target-line { stroke: #09877E; stroke-width: 2; stroke-dasharray: 6 5; fill: none; opacity: .8; }
+.area { fill: #E3F2EC; }
+.grid-line { stroke: #E1E7E4; stroke-width: 1; }
+.efficiency-values { gap: 18px; }
+.efficiency-values > div + div { border-left-color: #E1E7E4; }
+.admin-layout { padding-bottom: 24px; }
+.integration-card button, .account-panel button { min-height: 44px; }
+@media (min-width: 640px) {
+  .app-header { flex-wrap: wrap; }
+  .app-header .top-nav { order: 2; width: 100%; justify-content: flex-start; }
+  .brand-lockup p { display: block; font-size: .82rem; color: #627187; }
+  .home-layout, .costs-layout, .heating-layout, .admin-layout { max-width: 880px; }
+  .home-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .home-layout > .page-header, .home-layout > .temperature-card, .home-layout > .plan-card, .home-layout > .suggestion { grid-column: 1 / -1; }
+  .summary-grid { gap: 18px; }
+  .device-stack { display: grid; gap: 12px; align-content: start; }
+  .temperature-card { min-height: 290px; }
+  .costs-layout, .heating-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .costs-layout > .page-header, .costs-layout > .segmented, .costs-layout > .cost-chart-card, .costs-layout > .breakdown-card, .heating-layout > .page-header, .heating-layout > .comfort-card, .heating-layout > .room-card, .heating-layout > .history-card { grid-column: 1 / -1; }
+  .cost-chart-card { padding: 28px 26px 18px; }
+  .cost-chart { min-height: 205px; }
+  .admin-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .admin-layout > .page-header, .admin-layout > .account-panel, .admin-layout > .admin-intro, .admin-layout > .admin-section { grid-column: 1 / -1; }
+}
+@media (min-width: 1024px) {
+  .app-header .top-nav { width: 208px; }
+  .app-shell { width: calc(100% - 208px) !important; max-width: none !important; padding-right: max(44px, calc((100vw - 208px - 1280px) / 2)); }
+  .home-layout, .costs-layout, .heating-layout, .admin-layout { width: 100%; max-width: 1280px !important; }
+  .home-layout { grid-template-columns: minmax(360px, .88fr) minmax(330px, 1fr); }
+  .home-layout > .temperature-card { grid-column: 1; grid-row: 2 / span 2; }
+  .home-layout > .summary-grid { grid-column: 2; grid-row: 2; }
+  .home-layout > .device-stack { grid-column: 2; grid-row: 3; }
+  .home-layout > .plan-card { grid-column: 1; grid-row: 4; }
+  .home-layout > .suggestion { grid-column: 2; grid-row: 4; }
+  .costs-layout { grid-template-columns: minmax(0, 1.3fr) minmax(310px, .7fr); }
+  .costs-layout > .segmented { grid-column: 1; }
+  .costs-layout > .cost-chart-card { grid-column: 1; }
+  .costs-layout > .breakdown-card { grid-column: 2; grid-row: 2 / span 2; }
+  .costs-layout > .forecast-card { grid-column: 1; }
+  .heating-layout { grid-template-columns: minmax(0, 1.25fr) minmax(320px, .75fr); }
+  .heating-layout > .comfort-card { grid-column: 1; }
+  .heating-layout > .room-card { grid-column: 1; }
+  .heating-layout > .history-card { grid-column: 1; }
+  .heating-layout > .efficiency-card { grid-column: 2; grid-row: 3; }
+  .heating-layout > .device-row { grid-column: 2; }
+}
+.live-today { background: #e3f2ec; display: grid; gap: 10px; }
+.live-connection { display: grid; gap: 2px; }
+.live-connection b { color: var(--ink); }
+.live-connection span, .live-today small { color: var(--muted); font-size: .84rem; line-height: 1.4; }
+.octopus-form { display: grid; gap: 10px; margin-top: 14px; max-width: 460px; }
+.octopus-form label { display: grid; gap: 5px; color: var(--ink); font-weight: 700; }
+.octopus-form input { min-height: 44px; border: 1px solid #c9d9d7; border-radius: 9px; padding: 9px 10px; font: inherit; }
+.octopus-form input:focus { outline: 3px solid rgba(9,135,126,.25); outline-offset: 2px; border-color: #09877e; }
+.octopus-form .primary-button { justify-self: start; min-height: 44px; }
+@media (min-width: 1024px) { .home-layout > .live-today { grid-column: 1 / -1; } }
+@media (max-width: 389px) { .top-nav button { padding-inline: 6px; font-size: .62rem; } .room-row small { display: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+.live-home, .live-costs, .live-heating { display: grid; gap: 20px; }
+.live-home .card, .live-costs .card, .live-heating .card { margin: 0; }
+.live-home h3, .live-costs h3, .live-heating h3 { margin-top: 0; }

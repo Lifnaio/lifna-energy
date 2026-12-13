@@ -1,0 +1,15 @@
+{
+  "id": "local.example.static-meter",
+  "name": "Example static meter (local development)",
+  "api_version": "lifna.energy/extensions/v1",
+  "version": "0.1.0",
+  "capabilities": ["readings"],
+  "supported_devices": ["Example electricity meter"],
+  "configuration_schema": {
+    "type": "object",
+    "properties": {"meter_id": {"type": "string"}},
+    "required": ["meter_id"]
+  },
+  "required_permissions": ["read:example-meter"],
+  "entrypoint": "extension.py"
+}

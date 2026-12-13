@@ -1,0 +1,11 @@
+name: lifna-energy
+type: generic
+docroot: ""
+webserver_type: generic
+omit_containers:
+  - db
+use_dns_when_possible: true
+disable_settings_management: true
+
+# The application itself runs in the lifna-energy additional service. DDEV's
+# router publishes it at https://lifna-energy.ddev.site after `ddev start`.
