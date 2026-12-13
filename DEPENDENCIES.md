@@ -9,6 +9,7 @@ This project is Apache-2.0. The direct runtime/build dependencies selected for t
 | SQLAlchemy | persistence | MIT |
 | Alembic | migrations | MIT |
 | Pydantic Settings | configuration | MIT |
+| psycopg 3 | PostgreSQL driver (used unmodified as a library) | LGPL-3.0-only |
 | React / React DOM | interface | MIT |
 | Vite and React plugin | frontend build | MIT |
 | TypeScript | type checking | Apache-2.0 |
