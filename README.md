@@ -82,7 +82,7 @@ No paid AI service is required. An optional AI explanation may describe a determ
 
 ## Adding an integration
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [extension developer guide](docs/EXTENSIONS.md). Implement the versioned extension contract first and declare connection state, capability, freshness, quality, recovery state, permissions, and diagnostics. Add fictional fixtures and tests. Do not infer a writable capability from a sensor. Before enabling writes, document the official/community API basis, rate limits, scopes, licence/attribution, safety limits, acknowledgements, expiry and idempotency behaviour.
+Integrations are installable Python plugins built on `lifna_energy.sdk`; start with the [plugin quickstart](docs/plugins/quickstart.md) and the fictional example in `examples/plugin-example`. The operator of an instance chooses which plugins load (`ENABLED_PLUGINS`); households on a shared instance choose among them and never upload code. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [extension developer guide](docs/EXTENSIONS.md). Implement the versioned extension contract first and declare connection state, capability, freshness, quality, recovery state, permissions, and diagnostics. Add fictional fixtures and tests. Do not infer a writable capability from a sensor. Before enabling writes, document the official/community API basis, rate limits, scopes, licence/attribution, safety limits, acknowledgements, expiry and idempotency behaviour.
 
 ## Plugins and weather
 

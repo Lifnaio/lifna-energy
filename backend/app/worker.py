@@ -12,6 +12,8 @@ import asyncio
 import signal
 
 from .integrations.octopus_platform import service as octopus_service
+from .plugins.runtime import plugin_registry
+from .plugins.scheduler import plugin_worker
 from .scheduler import observation_loop
 
 
@@ -20,7 +22,7 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    await asyncio.gather(observation_loop(stop), octopus_service.worker(stop))
+    await asyncio.gather(observation_loop(stop), octopus_service.worker(stop), plugin_worker(stop, plugin_registry()))
 
 
 if __name__ == "__main__":

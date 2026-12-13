@@ -51,7 +51,8 @@ Cloud reaches the app over IPv6 on `$PORT`, so keep `--host ::`.
 
 | Variable | Value |
 | --- | --- |
-| `CREDENTIALS_KEY` | A Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep it secret. Changing it makes saved provider credentials unreadable. |
+| `CREDENTIALS_KEY` | A Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep it secret. Changing it makes saved provider credentials unreadable; to rotate, set `new-key,old-key`. |
+| `ENABLED_PLUGINS` | Comma-separated ids of installed plugin packages to load. Leave empty until a plugin is added to `pyproject.toml`. Households can only use plugins listed here and cannot upload code. |
 | `SECURE_COOKIES` | `true` |
 | `DEMO_MODE` | `false` for real accounts, `true` for the fictional demo |
 | `ALLOW_LIVE_COMMANDS` | `false` |
