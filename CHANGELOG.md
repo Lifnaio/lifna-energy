@@ -4,6 +4,16 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Plugin foundation: installed Python packages can register plugins under the
+  `lifna_energy.plugins` entry point, built against the public `lifna_energy.sdk`.
+  Only plugins listed in `ENABLED_PLUGINS` are loaded. Households enable plugins,
+  save encrypted credentials and read the latest readings through `/api/v1/plugins`.
+  The background worker runs declared plugin jobs with database leases, timeouts,
+  minimum intervals and rate-limit backoff. Migration `0004` adds the plugin tables.
+- `CREDENTIALS_KEY` accepts `new-key,old-key` for key rotation.
+
 ### Fixed
 
 - Export prices now also sync from authenticated account-linked HalfHourlyTariff

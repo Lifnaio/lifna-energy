@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     # is wiped between deploys; when unset, a key file is created locally.
     credentials_key: str | None = None
     extensions_dir: Path = Path("./extensions")
+    # Comma-separated plugin ids (or "*") to load from installed packages that
+    # register a `lifna_energy.plugins` entry point. Installing a package never
+    # loads it by itself; the operator lists it here first.
+    enabled_plugins: str = ""
+    # How many plugin jobs the background worker runs at once.
+    plugin_concurrency: int = 4
     deployment_mode: str = "local"
     # Run the observation scheduler and provider sync inside the web process.
     # Set to false when a separate `python -m app.worker` process runs them.

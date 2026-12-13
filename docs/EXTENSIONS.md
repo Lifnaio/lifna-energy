@@ -1,6 +1,10 @@
 # Extension developer guide
 
-Extensions use `lifna.energy/extensions/v1`, defined in `backend/app/extensions/contracts.py`. The same provider-neutral contract supports device readings, controls, tariffs, events, and forecasts. Every implementation must provide health information with freshness, rate-limit state, and diagnostics.
+New integrations should be written as installable plugins: see the
+[plugin quickstart](plugins/quickstart.md). This page describes the shared v1
+contract and the older manifest-only local extensions.
+
+Extensions use `lifna.energy/extensions/v1`, defined in `backend/lifna_energy/sdk/contracts.py` (imported as `lifna_energy.sdk`). The same provider-neutral contract supports device readings, controls, tariffs, events, and forecasts. Every implementation must provide health information with freshness, rate-limit state, and diagnostics.
 
 ## Manifest
 

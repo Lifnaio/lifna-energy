@@ -2,21 +2,26 @@
 
 The encryption key lives in the installation's persistent data directory, not
 in the SQLite database. Hosts without a persistent disk set CREDENTIALS_KEY
-(a Fernet key) instead, which takes precedence over the key file. A deployment may instead set provider values in its
+(a Fernet key) instead, which takes precedence over the key file. To rotate it,
+set CREDENTIALS_KEY to "new-key,old-key": new values are sealed with the first
+key and existing values still decrypt with any listed key. A deployment may instead set provider values in its
 environment; those always take precedence and are never copied into the DB.
 """
 from __future__ import annotations
 
 import os
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from .config import get_settings
 
 
-def _fernet(key_path) -> Fernet:
+def _fernet(key_path) -> Fernet | MultiFernet:
     configured = get_settings().credentials_key
     if configured:
-        return Fernet(configured.encode())
+        keys = [key.strip() for key in configured.split(",") if key.strip()]
+        if len(keys) == 1:
+            return Fernet(keys[0].encode())
+        return MultiFernet([Fernet(key.encode()) for key in keys])
     key_path.parent.mkdir(parents=True, exist_ok=True)
     if not key_path.exists():
         fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

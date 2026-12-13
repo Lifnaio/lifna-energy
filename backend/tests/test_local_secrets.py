@@ -14,3 +14,26 @@ class LocalSecretsTests(unittest.TestCase):
             self.assertEqual(decrypt(sealed, key_path), "octopus-private-key")
             self.assertEqual(key_path.stat().st_mode & 0o777, 0o600)
 
+
+
+class CredentialsKeyRotationTests(unittest.TestCase):
+    def test_old_values_decrypt_after_adding_a_new_key(self):
+        import os
+        from unittest import mock
+        from cryptography.fernet import Fernet
+        from app.config import get_settings
+        old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+        try:
+            with mock.patch.dict(os.environ, {"CREDENTIALS_KEY": old}):
+                get_settings.cache_clear()
+                sealed = encrypt("supplier-key", Path("unused"))
+            with mock.patch.dict(os.environ, {"CREDENTIALS_KEY": f"{new},{old}"}):
+                get_settings.cache_clear()
+                self.assertEqual(decrypt(sealed, Path("unused")), "supplier-key")
+                resealed = encrypt("supplier-key", Path("unused"))
+            with mock.patch.dict(os.environ, {"CREDENTIALS_KEY": new}):
+                get_settings.cache_clear()
+                self.assertEqual(decrypt(resealed, Path("unused")), "supplier-key")
+                self.assertIsNone(decrypt(sealed, Path("unused")))
+        finally:
+            get_settings.cache_clear()

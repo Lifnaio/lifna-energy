@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lifna-plugin-example"
+version = "0.1.0"
+description = "A fictional lifnaEnergy plugin showing the plugin layout. It invents readings and calls no service."
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+# A published plugin pins the SDK major version it was built for, for example
+# "lifna_energy>=0.1,<1" today and the standalone lifna-energy-sdk>=1,<2 later.
+dependencies = []
+
+[project.entry-points."lifna_energy.plugins"]
+"org.example.fictional-meter" = "lifna_plugin_example:FictionalMeter"
+
+[tool.setuptools.packages.find]
+where = ["src"]
