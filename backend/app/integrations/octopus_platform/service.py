@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import random
 import threading
 import time
@@ -20,6 +21,7 @@ from .policy import instant, utc, bounds, costs, rate_at, meter_rate, agreement_
 from . import rewards
 from .schedules import supplier_schedule
 
+logger=logging.getLogger(__name__)
 _lock=threading.RLock()
 _clients={}
 
@@ -302,6 +304,8 @@ def run_job(household,kind):
         delay=min(21600,120*2**min(failures,7))
         if isinstance(error,ProviderError): delay=max(delay,error.retry_after)
         code=error.code if isinstance(error,ProviderError) else 'sync_error'
+        if isinstance(error,ProviderError): logger.warning('Octopus %s job for household %s failed: %s',kind,household,code)
+        else: logger.exception('Octopus %s job for household %s failed unexpectedly',kind,household)
         if kind=='history':
             from .history import record_failure
             record_failure(store,code)
@@ -315,22 +319,37 @@ def run_job(household,kind):
     finally:
         store.finish(kind,owner,delay+(0 if kind=='telemetry' else random.randint(5,30)),failed)
 
+def configured_households():
+    with SessionLocal() as db:
+        # Migration: existing encrypted form credentials are enrolled, not exposed.
+        return [int(r.key.split(':')[1]) for r in db.scalars(select(SettingRecord).where(SettingRecord.key.like('octopus_credentials:%')))]
+
+def due_kinds(household):
+    store=Store(household)
+    if not store.get('config'):
+        store.put('config',{'backfill_days':90,'overlap_days':7,'sync_minutes':60,'billing_policy':'unknown','payment_method':'unknown'})
+    from .history import runnable
+    kinds=[]
+    for kind in ('telemetry','meter','dispatch','history'):
+        if kind=='telemetry' and store.get('telemetry_interest',default={}).get('until',0)<time.time():continue
+        if kind=='history' and not runnable(store): continue
+        store.schedule(kind);kinds.append(kind)
+    return kinds
+
 async def worker(stop):
     while not stop.is_set():
-        with SessionLocal() as db:
-            # Migration: existing encrypted form credentials are enrolled, not exposed.
-            ids=[int(r.key.split(':')[1]) for r in db.scalars(select(SettingRecord).where(SettingRecord.key.like('octopus_credentials:%')))]
-        for household in ids:
-            store=Store(household)
-            if not store.get('config'):
-                store.put('config',{'backfill_days':90,'overlap_days':7,'sync_minutes':60,'billing_policy':'unknown','payment_method':'unknown'})
-            for kind in ('telemetry','meter','dispatch','history'):
-                if kind=='telemetry' and store.get('telemetry_interest',default={}).get('until',0)<time.time():continue
-                if kind=='history':
-                    from .history import runnable
-                    if not runnable(store): continue
-                store.schedule(kind)
-                if stop.is_set(): break
-                await asyncio.to_thread(run_job,household,kind)
+        try:
+            # Database work runs off the event loop, which also serves web requests.
+            for household in await asyncio.to_thread(configured_households):
+                try:
+                    for kind in await asyncio.to_thread(due_kinds,household):
+                        if stop.is_set(): break
+                        await asyncio.to_thread(run_job,household,kind)
+                except Exception:
+                    # One household's failure must not stop sync for the others.
+                    logger.exception('Octopus sync failed for household %s',household)
+        except Exception:
+            # A database blip must not end the worker for the life of the process.
+            logger.exception('Octopus worker iteration failed; retrying')
         try: await asyncio.wait_for(stop.wait(),timeout=5)
         except asyncio.TimeoutError: pass

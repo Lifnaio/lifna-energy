@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     background_workers: bool = True
     # Send the session cookie only over HTTPS. Enable behind a TLS proxy.
     secure_cookies: bool = False
+    # Allow new accounts to register. Unset means registration is open only
+    # until the first account exists, so a public deployment is not open to
+    # anyone who finds it. Set true to let more households sign up.
+    allow_registration: bool | None = None
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

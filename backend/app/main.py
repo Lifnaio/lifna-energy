@@ -2,7 +2,7 @@ from pathlib import Path
 import json
 from contextlib import asynccontextmanager
 import asyncio
-from fastapi import Cookie, FastAPI, HTTPException, Response
+from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -21,7 +21,7 @@ from .integrations.octopus import OctopusIntegration
 from .local_secrets import decrypt, encrypt
 from .db import Base, engine, SessionLocal, SettingRecord
 from .scheduler import observation_loop
-from .auth import account_for_session, create_account, login, revoke_session
+from .auth import RegistrationClosed, TooManyAttempts, account_for_session, create_account, login, revoke_session
 from .extensions import ExtensionRegistry
 from .integrations.catalog import bundled_plugin_manifests
 
@@ -46,6 +46,22 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="lifnaEnergy", version="0.1.0", description="A comfortable home. Smarter energy.", lifespan=lifespan)
 
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def reject_cross_site_writes(request: Request, call_next):
+    """Refuse state-changing API calls that a browser marks as coming from another site.
+
+    The session cookie is SameSite=Lax, which still sends it from sibling
+    subdomains of a shared hosting domain. Sec-Fetch-Site is set by the browser
+    and cannot be forged by a page; clients that omit it (curl, scripts) pass.
+    """
+    if request.method in UNSAFE_METHODS and request.url.path.startswith("/api/"):
+        if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+            return JSONResponse(status_code=403, content={"detail": "Cross-site requests are not allowed."})
+    return await call_next(request)
+
 
 @app.exception_handler(RequestValidationError)
 async def safe_validation_error(_request, error):
@@ -58,11 +74,21 @@ class Credentials(BaseModel):
     password: str
 
 
+class OnboardingLocation(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    timezone: str | None = Field(default=None, max_length=64, pattern=r'^[A-Za-z0-9_+\-/]+$')
+    name: str | None = Field(default=None, max_length=200)
+    admin1: str | None = Field(default=None, max_length=200)
+    country: str | None = Field(default=None, max_length=200)
+    provider: str | None = Field(default=None, max_length=60)
+
+
 class OnboardingSelection(BaseModel):
-    weather_plugin_ids: list[str] = []
+    weather_plugin_ids: list[str] = Field(default_factory=list, max_length=20)
     weather_plugin_id: str | None = None  # backwards-compatible with earlier local setup records
     energy_plugin_id: str | None = None
-    location: dict | None = None
+    location: OnboardingLocation | None = None
 
 
 class OctopusCredentials(BaseModel):
@@ -130,6 +156,8 @@ def set_session_cookie(response: Response, token: str) -> None:
 def register(credentials: Credentials, response: Response) -> dict:
     try:
         account_id, token = create_account(credentials.email, credentials.password)
+    except RegistrationClosed:
+        raise HTTPException(status_code=403, detail="Registration is closed on this installation. Ask the owner for access.") from None
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     set_session_cookie(response, token)
@@ -140,6 +168,8 @@ def register(credentials: Credentials, response: Response) -> dict:
 def sign_in(credentials: Credentials, response: Response) -> dict:
     try:
         account_id, token = login(credentials.email, credentials.password)
+    except TooManyAttempts:
+        raise HTTPException(status_code=429, detail="Too many failed sign-in attempts. Wait 15 minutes and try again.") from None
     except ValueError as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
     set_session_cookie(response, token)
@@ -318,10 +348,12 @@ def octopus_live_refresh(lifna_session: str | None = Cookie(default=None)):
 def octopus_data(period: Literal['today', 'week', 'month', 'year', 'custom'] = 'today', date: str | None = None, start: str | None = None, lifna_session: str | None = Cookie(default=None)) -> dict:
     account = require_account(lifna_session)
     if date:
-        from datetime import date as Date
+        from datetime import date as Date, datetime as DateTime
+        from .integrations.octopus_platform.policy import LONDON
         try:
             chosen = Date.fromisoformat(date)
-            if chosen > Date.today(): raise ValueError()
+            # Compare with the household's date, not the server's (UTC on most hosts).
+            if chosen > DateTime.now(LONDON).date(): raise ValueError()
         except ValueError:
             raise HTTPException(status_code=400, detail="Choose a valid date, no later than today.") from None
     if period=='custom' and (not start or not date):
@@ -399,8 +431,10 @@ def today_connections(lifna_session: str | None = Cookie(default=None)) -> dict:
 
 
 @app.get("/api/v1/weather/location")
-def weather_location(query: str) -> dict:
+def weather_location(query: str, lifna_session: str | None = Cookie(default=None)) -> dict:
     """Location lookup only; the caller must ask the household to confirm a result."""
+    # Signed-in only: setup runs after sign-in, and this should not be an open geocoding proxy.
+    require_account(lifna_session)
     results = WeatherIntegration(None, None, settings.timezone).resolve_location(query)
     provider = results[0].get("provider") if results else "Open-Meteo"
     return {"results": results,

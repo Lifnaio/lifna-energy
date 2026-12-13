@@ -1,7 +1,8 @@
 FROM node:22-alpine AS web-build
 WORKDIR /build/frontend
-COPY frontend/package.json ./
-RUN npm install --ignore-scripts
+# Install exactly what the lockfile pins, as CI does.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
 COPY frontend ./
 RUN npm run build
 

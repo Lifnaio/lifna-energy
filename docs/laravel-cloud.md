@@ -56,6 +56,7 @@ Cloud reaches the app over IPv6 on `$PORT`, so keep `--host ::`.
 | `DEMO_MODE` | `false` for real accounts, `true` for the fictional demo |
 | `ALLOW_LIVE_COMMANDS` | `false` |
 | `WEB_CONCURRENCY` | `1` |
+| `ALLOW_REGISTRATION` | Leave unset: only the first account can register. Set `true` to let more households sign up. |
 | `TIMEZONE` | `Europe/London` (default) |
 
 `DATABASE_URL` is injected by Cloud when the database is attached; do not set it
