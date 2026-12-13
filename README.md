@@ -42,7 +42,7 @@ uvicorn app.main:app --app-dir backend --reload
 
 ## Deployment and data
 
-Docker Compose is the supported **fully local** deployment on an always-on local host. It runs the UI, storage, observation scheduler, planning domain, and optional local extension registry. It persists SQLite data in the named `lifna-data` volume. Back up before upgrades and restore only while stopped; see [local operations](docs/OPERATIONS.md). For PostgreSQL, set `DATABASE_URL` to a SQLAlchemy PostgreSQL URL and run migrations with `alembic upgrade head`.
+Docker Compose is the supported **fully local** deployment on an always-on local host. It runs the UI, storage, observation scheduler, planning domain, and optional local extension registry. It persists SQLite data in the named `lifna-data` volume. Back up before upgrades and restore only while stopped; see [local operations](docs/OPERATIONS.md). For PostgreSQL, set `DATABASE_URL` to a PostgreSQL URL and run migrations with `alembic upgrade head`; both the app and Alembic read it. To host on Laravel Cloud, see [Hosting on Laravel Cloud](docs/laravel-cloud.md).
 
 Home Assistant and a lifnaEnergy cloud account are optional. The onboarding model is “Run locally” or, in a future separately configured release, “Connect to hosted lifnaEnergy.” No hosted service or subscription is offered by this repository.
 

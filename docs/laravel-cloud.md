@@ -1,0 +1,66 @@
+# Hosting on Laravel Cloud
+
+Laravel Cloud runs lifnaEnergy as a FastAPI application on its Python runtime.
+Its filesystem is wiped on every deploy, restart and scale-down, so the app keeps
+all state in a Cloud Postgres database and reads its credentials key from the
+environment. Home Assistant and other devices on your home network are not
+reachable from Cloud, and user-installed extensions must not run there.
+
+## Resources
+
+- **App cluster**: one instance. Turn **Scale to zero** off, so that the
+  scheduler and the Octopus sync keep running, and leave **Autoscaling** off.
+- **Database**: attach a Laravel Serverless Postgres database. Cloud injects
+  `DATABASE_URL`; the app selects the psycopg 3 driver for it automatically.
+
+## Environment settings
+
+**Build commands**
+
+```sh
+pip install --user -r backend/requirements.txt
+cd frontend && npm ci --ignore-scripts && npm run build
+```
+
+The Vite build writes the UI into `backend/static`, which FastAPI serves.
+
+**Deploy commands** (run before each release goes live)
+
+```sh
+alembic upgrade head
+```
+
+**Start command**
+
+```sh
+uvicorn app.main:app --app-dir backend --host :: --port $PORT --proxy-headers --forwarded-allow-ips='*'
+```
+
+Cloud reaches the app over IPv6 on `$PORT`, so keep `--host ::`.
+
+**Health checks**: point the startup and readiness checks at `/api/v1/health`.
+
+**Environment variables**
+
+| Variable | Value |
+| --- | --- |
+| `CREDENTIALS_KEY` | A Fernet key. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep it secret. Changing it makes saved provider credentials unreadable. |
+| `SECURE_COOKIES` | `true` |
+| `DEMO_MODE` | `false` for real accounts, `true` for the fictional demo |
+| `ALLOW_LIVE_COMMANDS` | `false` |
+| `WEB_CONCURRENCY` | `1` |
+| `TIMEZONE` | `Europe/London` (default) |
+
+`DATABASE_URL` is injected by Cloud when the database is attached; do not set it
+by hand.
+
+## Background work
+
+By default the observation scheduler and the Octopus sync run inside the web
+process. Octopus jobs are claimed with database leases, so extra processes never
+run the same job twice. To run them separately instead, set
+`BACKGROUND_WORKERS=false` and add a custom background process to the App cluster:
+
+```sh
+cd backend && python -m app.worker
+```

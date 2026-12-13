@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,9 +20,29 @@ class Settings(BaseSettings):
     octopus_account_number: str | None = None
     octopus_api_key: str | None = None
     credentials_key_path: Path = Path("./data/credentials.key")
+    # Fernet key for stored provider credentials. Required on hosts whose disk
+    # is wiped between deploys; when unset, a key file is created locally.
+    credentials_key: str | None = None
     extensions_dir: Path = Path("./extensions")
     deployment_mode: str = "local"
+    # Run the observation scheduler and provider sync inside the web process.
+    # Set to false when a separate `python -m app.worker` process runs them.
+    background_workers: bool = True
+    # Send the session cookie only over HTTPS. Enable behind a TLS proxy.
+    secure_cookies: bool = False
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+
+def normalize_database_url(url: str) -> str:
+    """Select the installed psycopg 3 driver for plain PostgreSQL URLs.
+
+    Hosts such as Laravel Cloud inject `postgresql://` or `postgres://` URLs,
+    which SQLAlchemy would otherwise map to the psycopg2 driver.
+    """
+    scheme = urlsplit(url).scheme
+    if scheme in ("postgres", "postgresql"):
+        return "postgresql+psycopg" + url[len(scheme):]
+    return url
 
 
 @lru_cache

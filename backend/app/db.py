@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from sqlalchemy import DateTime, Integer, String, Text, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
-from .config import get_settings
+from .config import get_settings, normalize_database_url
 
 
 class Base(DeclarativeBase):
@@ -41,7 +41,7 @@ class LoginSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-engine = create_engine(get_settings().database_url, future=True)
+engine = create_engine(normalize_database_url(get_settings().database_url), future=True, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
