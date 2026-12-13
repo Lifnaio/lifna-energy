@@ -66,3 +66,15 @@ class CrossSiteWriteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaticCacheTests(unittest.TestCase):
+    def test_unhashed_brand_files_revalidate(self):
+        import tempfile
+        from pathlib import Path
+        from app.main import RevalidatedStaticFiles
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "logo.svg").write_text("<svg/>")
+            files = RevalidatedStaticFiles(directory=directory)
+            response = files.file_response(Path(directory, "logo.svg"), Path(directory, "logo.svg").stat(), {"type": "http", "method": "GET", "headers": []})
+            self.assertEqual(response.headers["cache-control"], "no-cache")

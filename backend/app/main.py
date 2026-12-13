@@ -441,6 +441,17 @@ def weather_location(query: str, lifna_session: str | None = Cookie(default=None
             "privacy": f"The entered location is sent to {provider} only to resolve a candidate."}
 
 static_dir = Path(__file__).parents[1] / "static"
+# Unhashed files (logo, icons, favicon) keep their URL across deploys, so make
+# browsers revalidate them; the ETag keeps an unchanged file to a 304.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(REVALIDATE)
+        return response
+
 
 def client_route(client_path: str) -> FileResponse:
     """SPA fallback, excluding API namespaces and missing file requests."""
@@ -450,23 +461,23 @@ def client_route(client_path: str) -> FileResponse:
 
 if static_dir.exists():
     app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
-    app.mount("/brand", StaticFiles(directory=static_dir / "brand"), name="brand")
-    app.mount("/ui", StaticFiles(directory=static_dir / "ui"), name="ui")
+    app.mount("/brand", RevalidatedStaticFiles(directory=static_dir / "brand"), name="brand")
+    app.mount("/ui", RevalidatedStaticFiles(directory=static_dir / "ui"), name="ui")
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
     def manifest() -> FileResponse:
-        return FileResponse(static_dir / "manifest.webmanifest", media_type="application/manifest+json")
+        return FileResponse(static_dir / "manifest.webmanifest", media_type="application/manifest+json", headers=REVALIDATE)
 
     @app.get("/favicon.svg", include_in_schema=False)
     def favicon() -> FileResponse:
-        return FileResponse(static_dir / "favicon.svg", media_type="image/svg+xml")
+        return FileResponse(static_dir / "favicon.svg", media_type="image/svg+xml", headers=REVALIDATE)
 
     @app.get("/lifnaEnergy-favicon.ico", include_in_schema=False)
     def ico_favicon() -> FileResponse:
-        return FileResponse(static_dir / "lifnaEnergy-favicon.ico", media_type="image/x-icon")
+        return FileResponse(static_dir / "lifnaEnergy-favicon.ico", media_type="image/x-icon", headers=REVALIDATE)
 
     @app.get("/")
     def root() -> FileResponse:
-        return FileResponse(static_dir / "index.html")
+        return FileResponse(static_dir / "index.html", headers=REVALIDATE)
 
     app.add_api_route("/{client_path:path}", client_route, methods=["GET"], include_in_schema=False)

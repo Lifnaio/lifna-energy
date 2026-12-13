@@ -2,6 +2,7 @@ import {describe,it,expect} from 'vitest'
 import {metrics,change,periodDays,dailyCosts,deviceAllocation} from './energyCostModel'
 describe('energy dashboard accounting boundaries',()=>{
  it('uses London calendar days across DST',()=>{expect(periodDays({from:'2026-03-28T00:00Z',to:'2026-03-30T23:00Z'})).toBe(3)})
+ it('shows net cost as unavailable when readings have no priced charges',()=>{const m=metrics({from:'2026-10-01T00:00Z',to:'2026-10-02T00:00Z',available:true,net_gbp:'0.00',import_gbp:'0.00',standing_gbp:'0.00',export_gbp:'0.00',chart:[{priced:0,segments:{unpriced:{gbp:null}}}],export_chart:[]});expect(m.net).toBeNull();expect(m.average).toBeNull()})
  it('uses server net cost without deducting export twice',()=>{const m=metrics({from:'2026-10-01T00:00Z',to:'2026-10-03T00:00Z',available:true,net_gbp:'7',import_gbp:'10',standing_gbp:'1',export_pricing:{income_gbp:'4'},chart:[{priced:1}]});expect(m.net).toBe(7);expect(m.export).toBe(4)})
  it('withholds changes for partial periods and handles zero baseline',()=>{expect(change(10,5,false)).toBe('Comparison incomplete');expect(change(10,0,true)).not.toContain('Infinity')})
  it('does not plot missing rates as zero and aggregates known daily values',()=>{const s={complete:false,daily:[{date:'2026-10-01',intervals:48,unpriced:0,import:'4',standing:'.5',export:'1',net:'3.5'},{date:'2026-10-02',intervals:48,unpriced:1,import:'0',standing:'0',export:'0',net:'0'}]};expect(dailyCosts(s,'day')[1].net).toBeNull();expect(dailyCosts(s,'month')[0].net).toBe(3.5)})
