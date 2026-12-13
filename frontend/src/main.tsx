@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { navigate, readData, RouteLink, routePage, safeDestination, setFilter, useRoute } from './routing'
+import '@lifnaio/ui/css/lifna-ui.css'
 import './styles.css'
 import './brand.css'
 import './responsive.css'

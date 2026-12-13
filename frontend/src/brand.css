@@ -24,8 +24,8 @@
 }
 
 .connection-status.connected {
-  color: #17644e;
-  background: #dff3e8;
+  color: #065f46;
+  background: #d1fae5;
 }
 
 .account-panel { display: grid; gap: 12px; }
@@ -36,7 +36,11 @@
 .account-tabs button.active { color: var(--teal-dark); border-bottom: 2px solid var(--teal); font-weight: 750; }
 .account-panel form { display: grid; gap: 10px; }
 .account-panel label { display: grid; gap: 5px; color: var(--ink); font-size: .78rem; font-weight: 700; }
-.account-panel input { min-height: 44px; border: 1px solid #cbd8d4; border-radius: 9px; padding: 9px 10px; color: var(--ink); background: #fff; font: inherit; }
-.primary-button, .account-panel > button { min-height: 44px; border: 0; border-radius: 9px; padding: 10px 13px; color: #fff; background: var(--teal); font-weight: 750; cursor: pointer; }
+.account-panel input { min-height: 44px; border: 1px solid #cbd5e1; border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--ink); background: #fff; font: inherit; }
+.primary-button, .account-panel > button { min-height: 44px; border: 0; border-radius: var(--lifna-radius-control); padding: 10px 13px; color: #fff; background: var(--teal); font-weight: 750; cursor: pointer; }
 .form-error { color: #a22d22; font-size: .78rem; margin: 0; }
 @media (min-width: 640px) { .admin-layout .account-panel { grid-column: 1 / -1; } }
+
+/* Lifna UI hover states for the primary and secondary actions. */
+.primary-button:hover:not(:disabled), .account-panel > button:hover:not(:disabled) { background: var(--lifna-primary-hover); }
+.refresh-button:hover:not(:disabled), .secondary-button:hover { background: var(--lifna-primary-soft) !important; }
