@@ -3,7 +3,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {it,expect,vi} from 'vitest'
 import {EnergyCostChart} from './EnergyDashboard'
-it('defaults to uncluttered teal bars with export below zero and an optional net overlay',async()=>{
+it('defaults to uncluttered purple bars with export below zero and an optional net overlay',async()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
  const current={complete:true,import_kwh:'10',export_kwh:'2',daily:[{date:'2026-10-01',intervals:96,unpriced:0,import:'3',standing:'.5',export:'1',net:'2.5'}]}
  const host=document.createElement('div'),root=createRoot(host)
