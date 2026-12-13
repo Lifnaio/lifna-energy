@@ -35,12 +35,13 @@ async def lifespan(_app: FastAPI):
     # Migrations are run by deployment; this keeps a fresh demo usable locally.
     Base.metadata.create_all(engine)
     stop = asyncio.Event()
-    task = asyncio.create_task(observation_loop(stop))
-    octopus_task = asyncio.create_task(octopus_service.worker(stop))
+    tasks = []
+    if settings.background_workers:
+        tasks = [asyncio.create_task(observation_loop(stop)), asyncio.create_task(octopus_service.worker(stop))]
     yield
     stop.set()
-    await task
-    await octopus_task
+    for task in tasks:
+        await task
 
 
 app = FastAPI(title="lifnaEnergy", version="0.1.0", description="A comfortable home. Smarter energy.", lifespan=lifespan)
@@ -122,7 +123,7 @@ def control_octopus_history(action: Literal['pause','cancel','resume','retry'], 
 
 
 def set_session_cookie(response: Response, token: str) -> None:
-    response.set_cookie("lifna_session", token, httponly=True, samesite="lax", secure=False, max_age=14 * 24 * 60 * 60, path="/")
+    response.set_cookie("lifna_session", token, httponly=True, samesite="lax", secure=settings.secure_cookies, max_age=14 * 24 * 60 * 60, path="/")
 
 
 @app.post("/api/v1/auth/register")
