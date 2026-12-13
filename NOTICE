@@ -1,0 +1,7 @@
+lifnaEnergy
+Copyright 2026 The lifnaEnergy contributors
+
+This distribution currently contains no bundled third-party runtime dependencies.
+Third-party GitHub Actions are fetched by GitHub Actions at CI runtime and remain
+subject to their respective upstream licences. Add required notices here when
+bundling or redistributing third-party material.

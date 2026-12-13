@@ -1,0 +1,44 @@
+# Dependencies and builds
+node_modules/
+dist/
+backend/static/
+frontend/node_modules/
+frontend/*.tsbuildinfo
+.venv/
+coverage/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+.ddev/docker-compose.local.yaml
+*.pem
+*.key
+*.p12
+*.crt
+credentials.key
+secrets/
+
+# Runtime data and local household exports
+data/
+*.sqlite
+*.db
+readings*.csv
+backups/
+extensions/*/config.json
+extensions/*/.env
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+
+# DDEV: keep only the project's own config; everything else is generated
+# locally (including the router's TLS certificate and private key).
+.ddev/*
+!.ddev/config.yaml
+!.ddev/docker-compose.lifna-energy.yaml

@@ -1,0 +1,17 @@
+"""Bundled plugin declarations; capability declarations are intentionally conservative."""
+from ..extensions.contracts import EXTENSION_API_VERSION, ExtensionManifest
+
+
+def bundled_plugin_manifests() -> list[ExtensionManifest]:
+    def plugin(id, name, capabilities, devices=(), location="either", secrets=(), permissions=(), docs=None):
+        return ExtensionManifest(id=id, name=name, api_version=EXTENSION_API_VERSION, version="0.1.0", trusted=True,
+            capabilities=capabilities, supported_devices=devices, execution_location=location, secret_fields=secrets,
+            required_permissions=permissions, license="Apache-2.0", documentation=docs)
+    return [
+        plugin("org.lifnaenergy.weather.open-meteo", "Open-Meteo weather", ("readings", "forecasts"), permissions=("network:open-meteo.com",), docs="docs/plugins/weather-providers.md"),
+        plugin("org.lifnaenergy.weather.met-office", "Met Office Weather DataHub", ("readings", "forecasts"), secrets=("api_key",), permissions=("network:datahub.metoffice.gov.uk",), docs="docs/plugins/weather-providers.md"),
+        plugin("org.lifnaenergy.octopus-energy", "Octopus Energy", ("readings", "tariffs", "events"), secrets=("account_number", "api_key"), permissions=("network:api.octopus.energy",), docs="docs/plugins/octopus-energy.md"),
+        plugin("org.lifnaenergy.givenergy", "GivEnergy", ("readings",), devices=("GivEnergy inverter/battery",), location="local_agent"),
+        plugin("org.lifnaenergy.vaillant", "Vaillant", ("readings",), devices=("Vaillant heating",)),
+        plugin("org.lifnaenergy.meross", "Meross", ("readings",), devices=("Verified Meross models only",), location="local_agent"),
+    ]

@@ -1,0 +1,25 @@
+services:
+  app:
+    container_name: "ddev-${DDEV_SITENAME}-app"
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: lifna-energy-ddev
+    volumes:
+      - lifna-ddev-data:/app/data
+      - ../extensions:/app/extensions:ro
+    expose:
+      - "8000"
+    labels:
+      com.ddev.site-name: ${DDEV_SITENAME}
+      com.ddev.approot: $DDEV_APPROOT
+    environment:
+      DEMO_MODE: "false"
+      DATABASE_URL: sqlite:///./data/lifna_energy.db
+      VIRTUAL_HOST: $DDEV_HOSTNAME
+      HTTP_EXPOSE: "80:8000"
+      HTTPS_EXPOSE: "443:8000"
+
+volumes:
+  lifna-ddev-data:
+    name: ddev-${DDEV_SITENAME}-lifna-data
