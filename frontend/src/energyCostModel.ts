@@ -7,8 +7,13 @@ export function periodDays(s:any):number{
  return Math.round((Date.parse(local(last))-Date.parse(local(s.from)))/86400000)+1
 }
 export function metrics(s:any){
- const days=periodDays(s), net=s?.available?Number(s.net_gbp):null
- return {net,average:net!==null&&days?net/days:null,import:s?.chart?.some((b:any)=>b.priced>0)?Number(s.import_gbp):null,export:s?.export_pricing?s.export_pricing.income_gbp==null?null:Number(s.export_pricing.income_gbp):s?.export_chart?.some((b:any)=>b.priced>0)?Number(s.export_gbp):null,standing:s?.chart?.some((b:any)=>b.segments?.standing?.gbp!=null)?Number(s.standing_gbp):null,days}
+ const days=periodDays(s)
+ const imported=s?.chart?.some((b:any)=>b.priced>0)?Number(s.import_gbp):null
+ const exported=s?.export_pricing?s.export_pricing.income_gbp==null?null:Number(s.export_pricing.income_gbp):s?.export_chart?.some((b:any)=>b.priced>0)?Number(s.export_gbp):null
+ const standing=s?.chart?.some((b:any)=>b.segments?.standing?.gbp!=null)?Number(s.standing_gbp):null
+ // Readings without any priced charge sum to £0.00 on the server; that is unknown, not free.
+ const net=s?.available&&(imported!==null||standing!==null||exported!==null)?Number(s.net_gbp):null
+ return {net,average:net!==null&&days?net/days:null,import:imported,export:exported,standing,days}
 }
 export function change(current:number|null,previous:number|null,complete:boolean){
  if(!complete||current===null||previous===null)return 'Comparison incomplete'

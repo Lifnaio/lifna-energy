@@ -202,6 +202,12 @@ def costs(points, readings, rates, start, end, config, chart_granularity=None):
                 day+=timedelta(days=1)
     def money(value): return str(value.quantize(Decimal('.01'),rounding=ROUND_HALF_EVEN))
     gaps=[]
+    # Octopus publishes separate Direct Debit and non-Direct Debit prices for
+    # many tariffs. Until the household confirms which applies, those prices
+    # are ambiguous and every interval stays unpriced.
+    tariffs={a['tariff_code'] for p in points for a in p.get('agreements',[])}
+    payment_method_needed=bool(missing_rates) and config.get('payment_method') not in ('DIRECT_DEBIT','NON_DIRECT_DEBIT') and any(r['tariff'] in tariffs and r.get('payment_method') for r in rate_rows)
+    if payment_method_needed: gaps.append('Octopus publishes different Direct Debit and non-Direct Debit prices for your tariff. Choose your payment method in Settings to price these intervals.')
     if manual_prices: gaps.append('Estimated using your entered tariff for missing supplier prices. This is not verified supplier billing.')
     if expected>present: gaps.append('Some supplier intervals have not arrived.')
     if missing_rates: gaps.append('Some rates or standing charges are unavailable/ambiguous; those charges are excluded.')
@@ -218,7 +224,7 @@ def costs(points, readings, rates, start, end, config, chart_granularity=None):
                  'segments':{kind:{'kwh':str(v['kwh']),'gbp':str(v['gbp']) if v['priced'] else None} for kind,v in b['segments'].items()}} for _,b in sorted(series.items())]
     return {'policy_version':VERSION,'estimate':True,'metered_energy_quality':'supplier_meter_readings','supplier_reported_cost':None,'reconciled_billed_cost':None,'cost_confidence':'user_tariff_estimate' if manual_prices else 'published_rate_estimate' if expected>0 and expected==present and not missing_rates and not conflicts else 'partial_estimate','ev_allocation':'unavailable' if intelligent else 'not_provided','available':present>0,'from':utc(start),'to':utc(end),'import_kwh':str(energy['import']) if direction_count['import'] else None,'export_kwh':str(energy['export']) if direction_count['export'] else None,
             'export_pricing':{'priced_kwh':str(export_priced_kwh),'unpriced_kwh':str(export_unpriced_kwh),'manual_kwh':str(export_manual_kwh),'missing_intervals':export_missing,'average_pence':str((totals['export']*100/export_priced_kwh).quantize(Decimal('.001'))) if export_priced_kwh else None,'income_gbp':money(totals['export']) if export_priced_kwh or (direction_count['export'] and not export_unpriced_kwh) else None},
-            'manual_price_count':manual_prices,'pricing_source':'includes_user_tariff' if manual_prices else 'supplier_rates',
+            'payment_method_needed':payment_method_needed,'manual_price_count':manual_prices,'pricing_source':'includes_user_tariff' if manual_prices else 'supplier_rates',
             'import_gbp':money(totals['import']),'export_gbp':money(totals['export']),'standing_gbp':money(totals['standing']),'net_gbp':money(totals['import']+totals['standing']-totals['export']),
             'expected_intervals':expected,'received_intervals':present,'priced_intervals':priced,'missing_intervals':max(0,expected-present),'complete':expected>0 and expected==present and not missing_rates and not conflicts,'gaps':gaps,'home_ev_split':None,
             'chart_granularity':granularity,'chart':serialize_chart(chart,'import'),
