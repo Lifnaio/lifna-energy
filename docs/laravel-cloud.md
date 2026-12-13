@@ -15,10 +15,17 @@ reachable from Cloud, and user-installed extensions must not run there.
 
 ## Environment settings
 
+**Python version**: `.python-version` pins Python 3.12, the version CI and the
+Docker image use. Without it Cloud picks the lowest version that satisfies
+`requires-python` (3.11).
+
 **Build commands**
 
+Cloud installs the Python dependencies from `pyproject.toml` before the build
+commands run, inside its own virtualenv (so `pip install --user` fails). Only the
+UI needs building:
+
 ```sh
-pip install --user -r backend/requirements.txt
 cd frontend && npm ci --ignore-scripts && npm run build
 ```
 
