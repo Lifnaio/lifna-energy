@@ -6,6 +6,13 @@ All notable changes are documented here.
 
 ### Added
 
+- Vaillant plugin (`org.lifnaenergy.vaillant`, read-only): reads temperatures,
+  setpoints, hot water, heat pump power and hourly energy from the myVAILLANT cloud
+  through the unofficial myPyllant library. Polls slowly and pauses for three
+  hours when Vaillant's account quota is hit. Adds the `myPyllant` dependency (MIT).
+- First-party plugins inside this repository are offered to the loader alongside
+  installed packages; they still load only when listed in `ENABLED_PLUGINS`.
+
 - Plugin foundation: installed Python packages can register plugins under the
   `lifna_energy.plugins` entry point, built against the public `lifna_energy.sdk`.
   Only plugins listed in `ENABLED_PLUGINS` are loaded. Households enable plugins,

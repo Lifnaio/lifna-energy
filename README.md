@@ -67,7 +67,7 @@ The provider-neutral extension interface is the integration boundary. It declare
 | Demo | Local, fictional | Complete UI and simulated status | Never controls devices |
 | Home Assistant | Official API intended | Optional bundled extension manifest; safe read-only placeholder | Authentication and websocket implementation pending |
 | GivEnergy via GivTCP/HA | Community/HA | Planned read-first adapter | No device protocol is bundled |
-| Vaillant via myVaillant/HA | Community/HA | Planned read-first adapter | No writable entity is assumed |
+| Vaillant (myVAILLANT) | Unofficial community library (myPyllant) | Read-only plugin: temperatures, setpoints, hot water, heat pump power and hourly energy | Unofficial; Vaillant quota limits polling; no controls |
 | Meross via HA | Community/HA | Planned read-first adapter | Room/control capability requires confirmed mapping |
 | Octopus tariffs, dispatch, rewards | Official APIs where available | Planned | Eligibility, offer terms and charging authority are verified per account |
 | Weather / solar forecasts / EV telemetry | Provider-specific | Planned | Provider, licence, and data quality must be documented per adapter |

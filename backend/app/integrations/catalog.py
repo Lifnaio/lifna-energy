@@ -12,6 +12,6 @@ def bundled_plugin_manifests() -> list[ExtensionManifest]:
         plugin("org.lifnaenergy.weather.met-office", "Met Office Weather DataHub", ("readings", "forecasts"), secrets=("api_key",), permissions=("network:datahub.metoffice.gov.uk",), docs="docs/plugins/weather-providers.md"),
         plugin("org.lifnaenergy.octopus-energy", "Octopus Energy", ("readings", "tariffs", "events"), secrets=("account_number", "api_key"), permissions=("network:api.octopus.energy",), docs="docs/plugins/octopus-energy.md"),
         plugin("org.lifnaenergy.givenergy", "GivEnergy", ("readings",), devices=("GivEnergy inverter/battery",), location="local_agent"),
-        plugin("org.lifnaenergy.vaillant", "Vaillant", ("readings",), devices=("Vaillant heating",)),
+        plugin("org.lifnaenergy.vaillant", "Vaillant (myVAILLANT, unofficial)", ("readings",), devices=("Vaillant heat pumps via myVAILLANT",), location="server", secrets=("username", "password"), permissions=("network:identity.vaillant-group.com", "network:api.vaillant-group.com"), docs="docs/plugins/vaillant.md"),
         plugin("org.lifnaenergy.meross", "Meross", ("readings",), devices=("Verified Meross models only",), location="local_agent"),
     ]
