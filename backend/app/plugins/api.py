@@ -152,4 +152,8 @@ def refresh(plugin_id: str, lifna_session: str | None = Cookie(default=None)) ->
 def readings(plugin_id: str, lifna_session: str | None = Cookie(default=None)) -> dict:
     account = _account(lifna_session)
     _loaded(plugin_id)
-    return {"readings": store.latest_readings(account.id, plugin_id)}
+    # Plugins may store discovered devices under "devices" ([{"id", "name", ...}]) so readings can be labelled.
+    devices = store.state(account.id, plugin_id).get("devices") or []
+    names = {str(item["id"]): str(item["name"]) for item in devices
+             if isinstance(item, dict) and item.get("id") is not None and item.get("name")}
+    return {"readings": store.latest_readings(account.id, plugin_id), "device_names": names}

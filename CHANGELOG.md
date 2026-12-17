@@ -17,6 +17,13 @@ All notable changes are documented here.
 
 ### Added
 
+- Meross thermostat plugin (`org.lifnaenergy.meross`): signs in with the Meross
+  account email and password and reads room temperature, target temperature,
+  mode, heating and window-open state from MTS200, MTS960 and MTS100/MTS150
+  (MSH300 hub) thermostats every 5 minutes through the unofficial meross_iot
+  library. It declares setpoint and mode controls and implements them with
+  read-back, but nothing issues controls yet. Adds the `meross_iot` dependency (MIT).
+
 - Settings › Integrations now lets each household connect plugins loaded on the
   server (starting with Vaillant): enter the login, pick settings, see connection
   state, latest readings and update schedule, pause, update now, or disconnect and

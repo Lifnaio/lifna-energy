@@ -23,7 +23,7 @@ async function render(server: { plugin: LoadedPlugin | null }) {
     calls.push({ path, method, body })
     if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: [] }) }
     if (path.endsWith('/credentials')) { server.plugin = { ...server.plugin!, credentials_saved: { username: 't', password: 't' } }; return { ok: true, status: 200, json: async () => ({}) } }
-    if (path.endsWith('/readings')) return { ok: true, status: 200, json: async () => ({ readings: [{ device_id: 's:zone:0', metric: 'room_temp_c', value: 20.46, observed_at: '2026-12-17T15:00:00+00:00', quality: 'measured' }] }) }
+    if (path.endsWith('/readings')) return { ok: true, status: 200, json: async () => ({ readings: [{ device_id: 's:zone:0', metric: 'room_temp_c', value: 20.46, observed_at: '2026-12-17T15:00:00+00:00', quality: 'measured' }], device_names: { 's:zone:0': 'Living room' } }) }
     if (method === 'PUT') { server.plugin = { ...server.plugin!, enabled: body.enabled ?? server.plugin!.enabled, config: body.config ?? server.plugin!.config, job_state: [{ job: 'live', next_run: 0, running: false, failures: 0, last_success: null, last_error: null }] }; return { ok: true, status: 200, json: async () => server.plugin } }
     return { ok: true, status: 200, json: async () => ({}) }
   })
@@ -48,6 +48,7 @@ it('saves the login first, then enables with the chosen settings, and never show
   expect(host.textContent).not.toContain('secret-pass')
   expect(host.textContent).toContain('Connecting')
   expect(host.textContent).toContain('20.5°C')
+  expect(host.textContent).toContain('Living room · Room temperature')
   await act(async () => root.unmount())
 })
 
@@ -71,4 +72,7 @@ it('summarises state and formats readings', () => {
   expect(pluginState({ ...base, enabled: true, job_state: [{ job: 'live', next_run: 0, running: false, failures: 2, last_success: 1, last_error: 'quota' }] }).label).toBe('Needs attention')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_power_w', value: 850.4, observed_at: '', quality: '' })).toBe('850 W')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_kwh', value: 0.9, observed_at: '', quality: '' })).toBe('0.90 kWh')
+  expect(formatReading({ device_id: 'd', metric: 'x-meross-heating', value: 1, observed_at: '', quality: '' })).toBe('Yes')
+  expect(formatReading({ device_id: 'd', metric: 'x-meross-online', value: 0, observed_at: '', quality: '' })).toBe('No')
+  expect(formatReading({ device_id: 'd', metric: 'x-meross-mode', value: 'schedule', observed_at: '', quality: '' })).toBe('Schedule')
 })

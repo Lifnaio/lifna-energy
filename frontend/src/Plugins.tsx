@@ -20,11 +20,16 @@ const METRIC_NAMES: Record<string, string> = {
   heat_pump_electric_power_w: 'Heat pump power', heat_pump_electric_kwh: 'Heat pump electricity',
   heat_pump_heat_kwh: 'Heat generated', 'x-vaillant-water_pressure_bar': 'Water pressure',
   'x-vaillant-environment_kwh': 'Heat taken from outside air',
+  'x-meross-mode': 'Mode', 'x-meross-heating': 'Heating now', 'x-meross-window_open': 'Window open',
+  'x-meross-online': 'Online', plug_on: 'Switched on',
 }
+// Metrics stored as 1/0 (or True/False text) that read better as Yes/No.
+const YES_NO = new Set(['plug_on', 'x-meross-heating', 'x-meross-window_open', 'x-meross-online'])
 const titleCase = (value: string) => value.replace(/^x-[a-z0-9]+-/, '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export function metricLabel(metric: string) { return METRIC_NAMES[metric] ?? titleCase(metric) }
 export function formatReading(reading: Reading) {
-  if (typeof reading.value !== 'number') return String(reading.value)
+  if (YES_NO.has(reading.metric)) return [1, '1', 'true', 'True'].includes(reading.value as never) ? 'Yes' : 'No'
+  if (typeof reading.value !== 'number') return String(reading.value).replace(/^./, c => c.toUpperCase())
   const unit = Object.entries(UNITS).find(([suffix]) => reading.metric.endsWith(suffix))?.[1] ?? ''
   const digits = unit === 'W' ? 0 : unit === 'kWh' ? 2 : 1
   return `${reading.value.toFixed(digits)}${unit && unit !== '%' && unit !== '°C' ? ' ' : ''}${unit}`
@@ -54,6 +59,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [config, setConfig] = useState<Record<string, unknown>>({})
   const [readings, setReadings] = useState<Reading[]>([])
+  const [deviceNames, setDeviceNames] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -67,7 +73,10 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
       setPlugin(found ?? null)
       if (found) {
         setConfig(current => Object.keys(current).length ? current : defaults(found))
-        if (found.enabled) setReadings((await send(`${base}/readings`, 'GET')).readings)
+        if (found.enabled) {
+          const latest = await send(`${base}/readings`, 'GET')
+          setReadings(latest.readings); setDeviceNames(latest.device_names ?? {})
+        }
       }
       return found
     } catch (error) {
@@ -138,7 +147,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
         <button className="secondary-button" disabled={busy} onClick={() => action(() => send(base, 'PUT', { enabled: false }), 'Paused. Your login is kept; nothing is fetched until you connect again.')}>Pause</button>
       </div>
       <h4>Latest readings</h4>
-      {readings.length ? <table className="plugin-readings"><tbody>{readings.map(reading => <tr key={reading.device_id + reading.metric}><th scope="row">{metricLabel(reading.metric)}</th><td>{formatReading(reading)}</td><td><small>{new Date(reading.observed_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</small></td></tr>)}</tbody></table> : <p>No readings yet.</p>}
+      {readings.length ? <table className="plugin-readings"><tbody>{readings.map(reading => <tr key={reading.device_id + reading.metric}><th scope="row">{deviceNames[reading.device_id] ? `${deviceNames[reading.device_id]} · ` : ''}{metricLabel(reading.metric)}</th><td>{formatReading(reading)}</td><td><small>{new Date(reading.observed_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</small></td></tr>)}</tbody></table> : <p>No readings yet.</p>}
       <details><summary>Update schedule</summary>{plugin.job_state.map(job => <p key={job.job}><b>{titleCase(job.job)}</b>: last success {when(job.last_success)}; next {job.running ? 'running now' : when(job.next_run)}{job.last_error ? `; last problem: ${job.last_error}` : ''}</p>)}</details>
     </>}
     {(plugin.enabled || Object.keys(plugin.credentials_saved).length > 0) && <div className="inline-actions">

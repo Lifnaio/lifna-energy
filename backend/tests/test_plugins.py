@@ -284,6 +284,13 @@ class ApiTests(Fixture):
                 asyncio.run(api.change_install("org.example.meter", api.InstallChange(config=bad), "s"))
             self.assertEqual(error.exception.status_code, 400)
 
+    def test_readings_carry_device_names_from_plugin_state(self):
+        self.store.save_readings(7, "org.example.meter", [DeviceReading("t1", "room_temp_c", 20.5, NOW, "measured")])
+        self.store.state(7, "org.example.meter").put("devices", [{"id": "t1", "name": "Hall"}, {"id": "t2"}, "junk"])
+        result = api.readings("org.example.meter", "s")
+        self.assertEqual(result["device_names"], {"t1": "Hall"})
+        self.assertEqual(result["readings"][0]["value"], 20.5)
+
     def test_unknown_plugin_and_signed_out_are_refused(self):
         with self.assertRaises(HTTPException) as error:
             api.refresh("org.example.nope", "s")
