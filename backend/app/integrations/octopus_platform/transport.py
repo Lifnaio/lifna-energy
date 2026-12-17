@@ -4,7 +4,7 @@ import json
 import threading
 import time
 from decimal import Decimal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 from .queries import TOKEN
@@ -20,11 +20,16 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ProviderError('unsafe_redirect')
 
+# Octopus product metadata now advertises tariff links on its Kraken host. The
+# same /v1/ paths are served by api.octopus.energy, so canonicalise rather than
+# widen where requests (and the API key) can go.
+ALIASES = {'api.octopus.energy', 'api.oegb-kraken.energy'}
+
 def trusted_url(url):
     parts = urlsplit(url)
-    if parts.scheme != 'https' or parts.netloc != 'api.octopus.energy' or not parts.path.startswith('/v1/') or parts.fragment or parts.username:
+    if parts.scheme != 'https' or parts.netloc not in ALIASES or not parts.path.startswith('/v1/') or parts.fragment or parts.username or parts.password or parts.port:
         raise ProviderError('unsafe_url')
-    return url
+    return urlunsplit(('https', 'api.octopus.energy', parts.path, parts.query, ''))
 
 class Transport:
     def __init__(self, key):
@@ -61,7 +66,7 @@ class Transport:
             path, query = page.get('next'), None
             if not path:
                 return
-            trusted_url(path)
+            path = trusted_url(path)
         raise ProviderError('pagination_limit')
 
 class GraphQL:

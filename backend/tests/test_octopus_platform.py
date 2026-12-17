@@ -102,8 +102,17 @@ class TransportTests(unittest.TestCase):
         transport=Transport('fictional-key')
         transport.get=Mock(side_effect=[{'results':[1],'next':'https://api.octopus.energy/v1/items/?page=2'},{'results':[2],'next':None}])
         self.assertEqual(list(transport.pages('items/')),[[1],[2]])
-        for url in ['http://api.octopus.energy/v1/a','https://evil.invalid/v1/a','https://api.octopus.energy@evil.invalid/v1/a','https://api.octopus.energy/not-v1/']:
+        for url in ['http://api.octopus.energy/v1/a','https://evil.invalid/v1/a','https://api.octopus.energy@evil.invalid/v1/a','https://api.octopus.energy/not-v1/','https://api.oegb-kraken.energy.evil.invalid/v1/a','https://api.oegb-kraken.energy:8443/v1/a']:
             with self.assertRaises(ProviderError):trusted_url(url)
+
+    def test_kraken_host_links_are_canonicalised(self):
+        # Product metadata advertises tariff links on api.oegb-kraken.energy; requests still go to api.octopus.energy.
+        self.assertEqual(trusted_url('https://api.oegb-kraken.energy/v1/products/P/electricity-tariffs/T/day-unit-rates/?page=2'),
+                         'https://api.octopus.energy/v1/products/P/electricity-tariffs/T/day-unit-rates/?page=2')
+        transport=Transport('fictional-key')
+        transport.get=Mock(side_effect=[{'results':[1],'next':'https://api.oegb-kraken.energy/v1/items/?page=2'},{'results':[2],'next':None}])
+        self.assertEqual(list(transport.pages('items/')),[[1],[2]])
+        self.assertEqual(transport.get.call_args_list[1].args[0],'https://api.octopus.energy/v1/items/?page=2')
 
     def token(self,exp):
         return 'header.'+base64.urlsafe_b64encode(json.dumps({'exp':exp}).encode()).decode().rstrip('=')+'.signature'
@@ -140,6 +149,14 @@ class TransportTests(unittest.TestCase):
         transport=Mock();transport.get.return_value={'four_rate_ev_electricity_tariffs':{'_A':{'direct_debit_monthly':{'code':TARIFF,'links':[{'method':'GET','rel':'ev_device_peak_unit_rates','href':'https://api.octopus.energy/v1/products/fixture/peak/'},{'method':'GET','rel':'night_unit_rates','href':'https://api.octopus.energy/v1/products/fixture/night/'}]}}}}
         result=rate_resources(transport,POINT['agreements'][0])
         self.assertEqual(set(result),{'ev_peak','night'})
+
+    def test_intelligent_go_product_with_kraken_links(self):
+        base='https://api.oegb-kraken.energy/v1/products/IOG-SMB-VAR-24-10-29/electricity-tariffs/'+TARIFF+'/'
+        links=[{'method':'GET','rel':rel,'href':base+path} for rel,path in [('standing_charges','standing-charges/'),('day_unit_rates','day-unit-rates/'),('night_unit_rates','night-unit-rates/'),('ev_device_peak_unit_rates','ev-device-peak-unit-rates/'),('ev_device_off_peak_unit_rates','ev-device-off-peak-unit-rates/')]]
+        transport=Mock();transport.get.return_value={'code':'IOG-SMB-VAR-24-10-29','four_rate_ev_electricity_tariffs':{'_G':{'direct_debit_monthly':{'code':TARIFF,'links':links}}}}
+        result=rate_resources(transport,POINT['agreements'][0])
+        self.assertEqual(set(result),{'standing','day','night','ev_peak','ev_off_peak'})
+        self.assertTrue(all(url.startswith('https://api.octopus.energy/v1/products/IOG-SMB-VAR-24-10-29/') for url in result.values()))
 
 class StoreTests(unittest.TestCase):
     def setUp(self):
