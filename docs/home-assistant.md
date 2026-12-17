@@ -47,9 +47,13 @@ through GivTCP. lifnaEnergy in Home Assistant can send those readings to it
 instead. It sends them over HTTPS once a minute and nothing is opened on your router.
 
 1. In the cloud app, open **Settings** and choose **Create pairing code** under
-   **Home Assistant**. Copy the cloud address and the code (shown once).
-2. In lifnaEnergy in Home Assistant, open **Settings**, paste both under **Send
-   readings to the cloud** and choose **Connect**.
+   **Home Assistant**. Copy the code (shown once). It contains the cloud address.
+2. Open lifnaEnergy in Home Assistant. On a new install the first screen is
+   **Pair with your cloud account**: paste the code and choose **Pair and finish**.
+   This turns on GivEnergy from the GivTCP sensors and skips the weather and
+   Octopus setup, which stay in the cloud app. (On an install that is already set
+   up, paste it under **Send readings to the cloud** in Settings.) Choose **Set up
+   this copy on its own instead** for a full local setup.
 3. The cloud app's GivEnergy page then shows **Connected through Home Assistant**
    with the latest readings, and its dashboards use them.
 

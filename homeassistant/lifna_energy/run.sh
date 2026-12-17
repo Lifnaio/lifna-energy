@@ -8,6 +8,7 @@ export DATABASE_URL="sqlite:////data/lifna_energy.db"
 export CREDENTIALS_KEY_PATH="/data/credentials.key"
 export ENABLED_PLUGINS="${ENABLED_PLUGINS:-org.lifnaenergy.vaillant,org.lifnaenergy.meross,org.lifnaenergy.givenergy}"
 export BACKGROUND_WORKERS=true
+export DEMO_MODE=false
 # Sign in Home Assistant administrators automatically when they open lifnaEnergy
 # from the sidebar. Only requests from the ingress proxy are trusted for this.
 export HOME_ASSISTANT_AUTH=true

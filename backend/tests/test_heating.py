@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
-from app.heating import costs_between, summary
+from app.heating import costs_between, seasonal, summary
 from app.plugins.store import PluginStore
 from lifna_energy.sdk import DeviceReading
 
@@ -53,6 +53,31 @@ class HeatingSummaryTests(unittest.TestCase):
     def tearDown(self):
         self.engine.dispose()
         self.temp.cleanup()
+
+    def test_seasonal_cop_builds_up_and_splits_by_mode(self):
+        result = summary(1, NOW, store=self.store, pricer=FlatPricer())["seasonal"]
+        # 1.83 kWh electricity, 6.02 kWh heat; hot water used too little to rate.
+        self.assertEqual(result["scop"], round(6.02 / 1.83, 2))
+        self.assertFalse(result["complete"])
+        self.assertEqual(result["days"], 1)
+        self.assertEqual([m["mode"] for m in result["modes"]], ["Heating", "Hot water"])
+        self.assertIsNone(result["modes"][1]["scop"])
+
+    def test_seasonal_cop_uses_only_the_last_twelve_months(self):
+        old = NOW - timedelta(days=400)
+        year_ago = NOW - timedelta(days=364)
+        self.store.save_readings(1, P, [
+            DeviceReading("hp:heating", "heat_pump_electric_kwh", 100.0, old, "measured"),
+            DeviceReading("hp:heating", "heat_pump_heat_kwh", 100.0, old, "measured"),
+            DeviceReading("hp:heating", "heat_pump_electric_kwh", 10.0, year_ago, "measured"),
+            DeviceReading("hp:heating", "heat_pump_heat_kwh", 40.0, year_ago, "measured"),
+        ])
+        result = seasonal(1, NOW, self.store)
+        self.assertEqual(result["electric_kwh"], 11.8)
+        self.assertEqual(result["heat_kwh"], 46.0)
+        self.assertEqual(result["days"], 364)
+        self.assertFalse(result["complete"])
+        self.assertIsNone(seasonal(2, NOW, self.store))
 
     def test_live_values_and_today_totals_with_cop_and_cost(self):
         result = summary(1, NOW, store=self.store, pricer=FlatPricer())

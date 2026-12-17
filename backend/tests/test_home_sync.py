@@ -1,3 +1,4 @@
+import base64
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -128,6 +129,17 @@ class HomeSyncTests(unittest.TestCase):
         too_many = [readings[-1]] * (home_sync.MAX_READINGS + 1)
         with self.assertRaises(Exception):
             home_sync.receive(7, [home_sync.PluginBatch(plugin_id=GIV, readings=too_many)])
+
+    def test_one_combined_code_carries_the_address(self):
+        token = home_sync.create_pairing(7)
+        address = base64.urlsafe_b64encode(b"https://cloud.example.com").decode().rstrip("=")
+        self.use(self.home)
+        home_sync.save_upload(1, "", f"lifna1.{address}.{token}", post=self.cloud_post)
+        self.assertEqual(home_sync.upload_status(1)["url"], "https://cloud.example.com")
+        with self.assertRaises(ValueError):
+            home_sync.split_code("lifna1.!!!.abc")
+        with self.assertRaises(ValueError):
+            home_sync.split_code(token)  # A bare token needs the address.
 
     def test_cloud_address_must_be_https(self):
         self.assertEqual(home_sync.check_cloud_url(" https://lifna.example.com/ "), "https://lifna.example.com")

@@ -2,7 +2,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,expect,it,vi} from 'vitest'
-import {HeatPumpCosts,HeatPumpPanel,costText} from './Heating'
+import {HeatPumpCosts,HeatPumpPanel,SeasonalCop,costText} from './Heating'
 
 const fresh={observed_at:'2026-12-17T15:30:00Z',stale:false}
 const summary={connected:true,zones:[{name:'Living room',temperature_c:20.5,target_c:21,...fresh}],
@@ -66,5 +66,19 @@ it('hides the cost card without a heat pump and labels unpriced energy',async()=
  expect(host.textContent).toBe('')
  expect(costText(null,1.2)).toBe('No rates yet')
  expect(costText(1,0.5)).toBe('£1.00 + 0.5 kWh unpriced')
+ await act(async()=>root.unmount())
+})
+
+it('shows seasonal COP as building up until a full year is covered',async()=>{
+ const seasonal={scop:3.42,electric_kwh:820,heat_kwh:2804,since:'2026-10-01T00:00:00Z',days:77,complete:false,
+  modes:[{mode:'Heating',scop:3.6,electric_kwh:700,heat_kwh:2520},{mode:'Hot water',scop:2.37,electric_kwh:120,heat_kwh:284}]}
+ const {host,root}=await render(<SeasonalCop seasonal={seasonal}/>)
+ expect(host.textContent).toContain('SCOP so far (77 days)')
+ expect(host.textContent).toContain('3.42')
+ expect(host.textContent).toContain('Hot water2.37')
+ expect(host.textContent).toContain('Still building up')
+ await act(async()=>root.render(<SeasonalCop seasonal={{...seasonal,days:365,complete:true}}/>))
+ expect(host.textContent).toContain('SCOP, last 12 months')
+ expect(host.textContent).not.toContain('Still building up')
  await act(async()=>root.unmount())
 })

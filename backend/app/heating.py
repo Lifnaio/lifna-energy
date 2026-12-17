@@ -176,6 +176,7 @@ def summary(household_id: int, now: datetime | None = None, days: int = 7, store
         })
     last_energy = max((r["observed_at"] for r in energy), default=None)
     return {
+        "seasonal": seasonal(household_id, now, store),
         "connected": True,
         "zones": sorted(zones.values(), key=lambda zone: zone["name"]),
         "outdoor": value("outdoor_temp_c"), "flow": value("flow_temp_c"),
@@ -184,6 +185,35 @@ def summary(household_id: int, now: datetime | None = None, days: int = 7, store
         "days": daily,
         "energy_through": last_energy.isoformat() if last_energy else None,
         "pricing": _explain(pricer) if any(day["unpriced_kwh"] for day in daily) else None,
+    }
+
+
+def seasonal(household_id: int, now: datetime, store: PluginStore) -> dict | None:
+    """SCOP: heat delivered divided by electricity used over the last 12 months.
+
+    With less than a year of readings it covers the time since the first one
+    and says so, because a partial year leaves out seasons (a winter-only
+    figure is lower than the true seasonal value).
+    """
+    rows = store.readings_between(household_id, ENERGY, now - timedelta(days=365), now)
+    totals = {"electric": 0.0, "heat": 0.0}
+    modes: dict[str, dict[str, float]] = defaultdict(lambda: {"electric": 0.0, "heat": 0.0})
+    for row in rows:
+        kind = "electric" if row["metric"] == "heat_pump_electric_kwh" else "heat"
+        totals[kind] += row["value"]
+        modes[_mode(row["device_id"])][kind] += row["value"]
+    if totals["electric"] < 1:
+        return None
+    first = min(row["observed_at"] for row in rows)
+    days = max(1, (now - first).days)
+
+    def ratio(values):
+        return round(values["heat"] / values["electric"], 2) if values["electric"] >= 1 else None
+    return {
+        "scop": ratio(totals), "electric_kwh": round(totals["electric"], 1), "heat_kwh": round(totals["heat"], 1),
+        "since": first.isoformat(), "days": days, "complete": days >= 365,
+        "modes": [{"mode": name, "scop": ratio(values), "electric_kwh": round(values["electric"], 1),
+                   "heat_kwh": round(values["heat"], 1)} for name, values in sorted(modes.items())],
     }
 
 
