@@ -10,8 +10,7 @@ import './mockup.css'
 import './routing.css'
 import './costs-mockup.css'
 import { OctopusSettings, OctopusCosts, OctopusHome } from './Octopus'
-import {LiveEnergy} from './LiveEnergy'
-import { SolarBattery } from './SolarBattery'
+import { EnergyNow } from './SolarBattery'
 import {EvCharging} from './EvCharging'
 import {UsageScreen} from './Usage'
 import {ImportBanner} from './ImportBanner'
@@ -51,10 +50,9 @@ function LiveOverviewCards({ live }: { live: any }) { if (!live) return null; co
 function HomeScreen({ data, live }: { data: Dashboard; live?: any }) {
   const hour = new Date().getHours()
   return <main className="live-home"><PageHeader title={hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}><StatusPill>Monitoring</StatusPill></PageHeader>
-    <LiveEnergy historical={data.home?.octopus}/>
+    <EnergyNow historical={data.home?.octopus}/>
     {live ? <><LiveOverviewCards live={live} /><TodayConnections live={live} /></> : <Card>Fetching connected providers…</Card>}
     <OctopusHome/>
-    <SolarBattery/>
     <Card><h3>Automation</h3><p>Monitoring only. No equipment schedule is active in lifnaEnergy.</p></Card>
   </main>
 }
