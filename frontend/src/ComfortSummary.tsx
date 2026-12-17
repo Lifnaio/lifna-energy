@@ -9,7 +9,7 @@ export type Suggestion = { id: string; category: string; priority: number; title
 type Room = { name: string; temperature_c: number; target_c?: number | null }
 export type Advice = {
   comfort: { state: 'comfortable' | 'cool' | 'warm' | 'unknown'; temperature_c?: number; target_c?: number | null; outdoor_c?: number | null; season?: 'heating' | 'cooling'; stale?: boolean; message: string; rooms?: Room[] }
-  cost: { available: boolean; net_gbp?: number | null; import_gbp?: number | null; standing_gbp?: number | null; export_gbp?: number | null; import_kwh?: number | null; complete?: boolean; message?: string }
+  cost: { available: boolean; net_gbp?: number | null; import_gbp?: number | null; standing_gbp?: number | null; export_gbp?: number | null; import_kwh?: number | null; complete?: boolean; message?: string; source?: 'meter' | 'home_mini' | 'givenergy'; live_kwh?: number }
   price: { current_pence: number; level: 'cheap' | 'standard' | 'peak' | null; cheap_label?: string | null; cheap_pence?: number | null } | null
   suggestions: Suggestion[]
   advisory: string
@@ -36,7 +36,7 @@ export function CostTile({ cost }: { cost: Advice['cost'] }) {
     {cost.available ? <>
       <strong>{money(cost.net_gbp)}</strong>
       <span className="summary-status">{cost.import_kwh != null ? `${cost.import_kwh.toFixed(1)} kWh imported` : 'Estimated from Octopus prices'}</span>
-      <small>Electricity {money(cost.import_gbp)} · standing {money(cost.standing_gbp)}{cost.export_gbp ? ` · export −${money(cost.export_gbp)}` : ''}{cost.complete ? '' : '. Some half-hours are still to arrive.'}</small>
+      <small>Electricity {money(cost.import_gbp)} · standing {money(cost.standing_gbp)}{cost.export_gbp ? ` · export −${money(cost.export_gbp)}` : ''}{cost.source === 'home_mini' || cost.source === 'givenergy' ? `. ${(cost.live_kwh ?? 0).toFixed(1)} kWh is live from your ${cost.source === 'home_mini' ? 'Octopus Home Mini' : 'GivEnergy inverter'} until smart meter readings arrive.` : cost.complete ? '' : '. Some half-hours are still to arrive.'}</small>
     </> : <><strong className="muted-value">—</strong><small>{cost.message}</small></>}
   </RouteLink>
 }

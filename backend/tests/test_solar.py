@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
 from app.plugins.store import PluginStore
-from app.solar import day_series, local_midnight, solar_between
+from app.solar import day_series, grid_halfhours, local_midnight, solar_between
 from lifna_energy.sdk import DeviceReading
 
 G = "org.lifnaenergy.givenergy"
@@ -79,3 +79,13 @@ class SolarTests(unittest.TestCase):
         self.assertEqual(result["totals"], {"solar_today_kwh": 1.1})
         self.assertEqual(result["first_date"], "2026-12-16")
         self.assertFalse(day_series(1, date(2026, 12, 10), self.store)["available"])
+
+    def test_grid_power_integrates_into_half_hour_import_and_export(self):
+        midnight = local_midnight(date(2026, 12, 17))
+        for minute in range(0, 61, 5):
+            self.save(self.noon + timedelta(minutes=minute, seconds=1), grid_power_w=2000.0 if minute < 30 else -1200.0)
+        slots = grid_halfhours(1, midnight, self.noon + timedelta(hours=2), store=self.store)
+        first, second = slots[self.noon], slots[self.noon + timedelta(minutes=30)]
+        self.assertAlmostEqual(first["import_kwh"], 1.0, places=3)
+        self.assertAlmostEqual(first["export_kwh"], 0.0, places=3)
+        self.assertAlmostEqual(second["export_kwh"], 0.6, places=3)

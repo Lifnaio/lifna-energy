@@ -107,14 +107,21 @@ def comfort(heating: dict, weather: dict, now: datetime) -> dict:
             "rooms": [{"name": z.get("name"), "temperature_c": z["temperature_c"], "target_c": z.get("target_c")} for z in zones]}
 
 
-def cost(overview: dict) -> dict:
+def cost(overview: dict, today: dict | None = None) -> dict:
+    if today and today.get("available") and today.get("source") != "meter":
+        # Smart meter readings lag; the gap is filled from the Home Mini or GivEnergy.
+        return {"available": True, "net_gbp": _num(today.get("net_gbp")), "import_gbp": _num(today.get("import_gbp")),
+                "standing_gbp": _num(today.get("standing_gbp")), "export_gbp": _num(today.get("export_gbp")),
+                "import_kwh": _num(today.get("import_kwh")), "complete": bool(today.get("complete")),
+                "through": today.get("to"), "source": today.get("source"),
+                "live_kwh": sum(_num(v) or 0 for v in (today.get("live_kwh") or {}).values())}
     costs = (overview or {}).get("costs") or {}
     if not costs.get("available"):
         return {"available": False, "message": "Today's Octopus readings haven't arrived yet. Smart meter data usually lands within a day."}
     return {"available": True, "net_gbp": _num(costs.get("net_gbp")), "import_gbp": _num(costs.get("import_gbp")),
             "standing_gbp": _num(costs.get("standing_gbp")), "export_gbp": _num(costs.get("export_gbp")),
             "import_kwh": _num(costs.get("import_kwh")), "complete": bool(costs.get("complete")),
-            "through": costs.get("to")}
+            "through": costs.get("to"), "source": "meter"}
 
 
 def _import_schedule(overview: dict) -> list[dict]:
@@ -219,7 +226,8 @@ def suggestions(*, comfort_view: dict, windows: dict | None, current_pence: floa
     return out
 
 
-def build(*, heating: dict, battery: dict, overview: dict, weather: dict, daily: dict, now: datetime | None = None) -> dict:
+def build(*, heating: dict, battery: dict, overview: dict, weather: dict, daily: dict, now: datetime | None = None,
+          today: dict | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     comfort_view = comfort(heating or {}, weather or {}, now)
     windows = price_windows(_import_schedule(overview))
@@ -232,7 +240,7 @@ def build(*, heating: dict, battery: dict, overview: dict, weather: dict, daily:
         price = {"current_pence": current, "level": level,
                  "cheap_label": windows.get("cheap_label") if windows else None,
                  "cheap_pence": windows.get("cheap_pence") if windows else None}
-    return {"generated_at": now.isoformat(), "comfort": comfort_view, "cost": cost(overview), "price": price,
+    return {"generated_at": now.isoformat(), "comfort": comfort_view, "cost": cost(overview, today), "price": price,
             "suggestions": suggestions(comfort_view=comfort_view, windows=windows, current_pence=current,
                                        battery=battery or {}, tomorrow=_tomorrow(daily or {}, now),
                                        heating=heating or {}, now=now),

@@ -712,6 +712,20 @@ def met_office_remove(lifna_session: str | None = Cookie(default=None)) -> dict:
     return status(account.id)
 
 
+def today_so_far(household_id: int) -> dict:
+    """Today's cost so far: smart meter readings, then Home Mini or GivEnergy for the hours not yet published."""
+    from datetime import datetime, timezone
+    from .integrations.octopus_platform.today import today
+    from .solar import grid_halfhours, local_midnight, LONDON
+    now = datetime.now(timezone.utc)
+    try:
+        grid = grid_halfhours(household_id, local_midnight(now.astimezone(LONDON).date()), now)
+    except Exception:  # noqa: BLE001 - GivEnergy is optional here
+        logging.getLogger(__name__).exception("GivEnergy grid half-hours failed")
+        grid = {}
+    return today(octopus_service.Store(household_id), now, grid)
+
+
 @app.get("/api/v1/advice")
 def advice(lifna_session: str | None = Cookie(default=None)) -> dict:
     """Comfort, today's cost, the price now and advisory suggestions for the Home page."""
@@ -731,6 +745,7 @@ def advice(lifna_session: str | None = Cookie(default=None)) -> dict:
     return build(heating=attempt(lambda: heating_summary_for(account.id), {"connected": False}),
                  battery=attempt(lambda: solar_battery_values(account.id), {"connected": False}),
                  overview=attempt(lambda: octopus_service.overview(account.id), {}),
+                 today=attempt(lambda: today_so_far(account.id), None),
                  weather=attempt(weather_source.current, {}),
                  daily=attempt(weather_source.daily_forecast, {"available": False}))
 
