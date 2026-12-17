@@ -335,3 +335,68 @@ def period_bounds(period, anchor, now):
 def _shift_month(day, months):
     total = day.year * 12 + day.month - 1 + months
     return Date(total // 12, total % 12 + 1, 1)
+
+
+def _chart_key(granularity, at):
+    local = at.astimezone(LONDON)
+    if granularity == 'hour':
+        return utc(at.replace(minute=0, second=0, microsecond=0))
+    return local.strftime('%Y-%m-%d' if granularity == 'day' else '%Y-%m')
+
+
+def ev_period(points, readings, rates, config, start, end, dispatches=(), cost_chart=(), granularity='day'):
+    """EV charging estimate for a cost period, shaped like the cost chart.
+
+    Uses the same meter-based estimate as the usage view: sustained draw above
+    the household's usual level for that half-hour, inside the off-peak window or
+    an Intelligent Octopus dispatch slot. Returns None when there are no readings.
+    """
+    import_points = [p for p in points if not p['is_export']]
+    if not import_points:
+        return None
+    import_point = import_points[0]
+    intervals = [i for p in import_points for i in _intervals(p, readings, rates, config, start, end)]
+    if not intervals:
+        return None
+    _classify(intervals, config, import_point)
+    history_start = min(start, end - timedelta(days=BASELINE_DAYS))
+    history = [i for p in import_points for i in _intervals(p, readings, [], {}, history_start, end)]
+    meta = ev_estimate(intervals, history, config, import_point, dispatches)
+    kwh, gbp, priced = Decimal(0), Decimal(0), True
+    bars, sessions, run = {}, [], None
+    for item in sorted(intervals, key=lambda i: i['start']):
+        ev = item['ev_kwh']
+        if ev and item['ev_gbp'] is None:
+            priced = False
+        kwh += ev
+        gbp += item['ev_gbp'] or 0
+        key = _chart_key(granularity, item['start'])
+        bar = bars.setdefault(key, {'kwh': Decimal(0), 'gbp': Decimal(0), 'priced': True, 'segments': {}})
+        bar['kwh'] += ev
+        if ev:
+            band = 'off_peak' if item['band'] == 'off_peak' else 'standard'
+            part = bar['segments'].setdefault(band, {'kwh': Decimal(0), 'gbp': Decimal(0)})
+            part['kwh'] += ev
+            if item['ev_gbp'] is None:
+                bar['priced'] = False
+            else:
+                bar['gbp'] += item['ev_gbp']
+                part['gbp'] += item['ev_gbp']
+            if run and run['end'] == item['start']:
+                run['end'] = item['end']; run['kwh'] += ev; run['gbp'] = None if run['gbp'] is None or item['ev_gbp'] is None else run['gbp'] + item['ev_gbp']
+            else:
+                run = {'start': item['start'], 'end': item['end'], 'kwh': ev, 'gbp': item['ev_gbp']}
+                sessions.append(run)
+    chart = []
+    for source in cost_chart:
+        bar = bars.get(source['start'])
+        chart.append({**{k: source.get(k) for k in ('start', 'label', 'slot', 'expected', 'received')},
+                      'import_kwh': str(bar['kwh']) if bar else None,
+                      'import_gbp': money(bar['gbp']) if bar and bar['priced'] else None,
+                      'priced': source.get('received', 0) if bar and bar['priced'] else 0,
+                      'segments': {band: {'kwh': str(v['kwh']), 'gbp': money(v['gbp']) if bar['priced'] else None} for band, v in bar['segments'].items()} if bar else {}})
+    return {'from': utc(start), 'to': utc(end), 'kwh': str(kwh), 'cost_gbp': money(gbp) if priced else None,
+            'quality': 'estimate', 'complete': False, 'chart': chart,
+            'sessions': [{'start': utc(s['start']), 'end': utc(s['end']), 'kwh': str(s['kwh']),
+                          'cost_gbp': money(s['gbp']) if s['gbp'] is not None else None} for s in sessions if s['kwh'] >= Decimal('0.5')],
+            'method': meta}
