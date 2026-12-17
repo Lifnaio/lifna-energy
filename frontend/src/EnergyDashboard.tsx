@@ -2,7 +2,7 @@ import {useId,useState} from 'react'
 import {Disclosure} from './Disclosure'
 import {DemandInsights} from './DemandForecast'
 import {RouteLink} from './routing'
-import {money,metrics,change,dailyCosts} from './energyCostModel'
+import {money,metrics,change,dailyCosts,exportState} from './energyCostModel'
 import {EvSummary} from './EvCharging'
 
 export function EnergyOverview({data}:{data:any}){
@@ -12,7 +12,7 @@ export function EnergyOverview({data}:{data:any}){
  return <div className="energy-overview" aria-label="Cost summary">
  <section className="card overview-metric net-highlight"><h3>Net energy cost <span title="Import + standing charges − export income">ⓘ</span></h3><strong>{money(c.net)}</strong><small className="metric-comparison">{change(c.net,p.net,complete)}</small><b>{perDay(c.net)}</b>{data.costs.payment_method_needed?<small><RouteLink href="/settings/integrations/octopus">Choose your payment method</RouteLink> to price your usage.</small>:<small>{c.net===null?'Waiting for priced usage':data.costs.complete?'Estimated · complete received data':'Estimated · partial subtotal'}</small>}</section>
  <section className="card overview-metric"><h3>Import cost</h3><strong>{money(c.import)}</strong><b>{perDay(c.import)}</b><small>{money(c.standing)} standing charges separately</small></section>
- <section className="card overview-metric"><h3>Export income</h3><strong>{c.export===null?'Unavailable':money(-c.export)}</strong><small>Reduces your cost</small><b>{perDay(c.export)}</b></section>
+ <section className="card overview-metric"><h3>Export income</h3><strong>{c.export===null?exportState(data.costs).value:money(-c.export)}</strong><small>{c.export===null?exportState(data.costs).detail:'Reduces your cost'}</small><b>{perDay(c.export)}</b></section>
  <section className="card overview-metric forecast-highlight"><h3><a href="#tomorrow">Tomorrow’s estimated cost <span aria-hidden="true">›</span></a></h3><strong>{money(price?.available?Number(price.estimate_gbp):null)}</strong><small>{data.insights?.available?`${Number(data.insights.forecast_kwh).toFixed(1)} kWh expected`:'More history needed'}</small><small>Import incl. standing · before export</small></section>
  </div>
 }
@@ -49,6 +49,8 @@ export function CostsAndForecast({data}:{data:any}){
  const c=metrics(data.costs),p=metrics(data.comparison),complete=data.costs.complete&&data.comparison.complete
  return <div className="costs-forecast-grid"><section className="card"><h3>Period comparison</h3><p className="chart-note">Equivalent elapsed periods · {c.days} vs {p.days} calendar days</p><p className="chart-note">Previous: {new Date(data.comparison.from).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}–{new Date(new Date(data.comparison.to).getTime()-1).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}</p><div className="cost-table"><table><thead><tr><th>Cost</th><th>Selected</th><th>Previous</th><th>Change</th></tr></thead><tbody>{(['import','standing','export','net','average'] as const).map(k=><tr key={k}><th>{{import:'Import',standing:'Standing charges',export:'Export income',net:'Net cost',average:'Average / day'}[k]}</th><td>{money(c[k])}</td><td>{money(p[k])}</td><td>{change(c[k],p[k],complete)}</td></tr>)}</tbody></table></div>{!complete&&<p className="chart-note">Partial subtotals shown. Changes are withheld until both periods are complete.</p>}</section><DemandInsights value={data.insights}/></div>
 }
+const evValue=(p:any)=>p?.quality!=='estimate'?'Unavailable':p.cost_gbp!=null?money(Number(p.cost_gbp)):`${Number(p.kwh).toFixed(1)} kWh`
+const evDetail=(p:any)=>p?.quality!=='estimate'?'No meter readings for this period yet':p.cost_gbp!=null?`${Number(p.kwh).toFixed(1)} kWh charged`:'Price awaiting Octopus rates'
 const kwh=(v:unknown)=>v==null?'—':`${Number(v).toFixed(1)} kWh`
 /** Heat pump card: metered heat pump electricity priced at the import rate (part of whole-home import). */
 export function heatPumpSource(hp:any):[string,string]{
@@ -77,9 +79,9 @@ export function SourceInsights({cost,ev,sources}:{cost:any;ev?:any;sources?:any}
  return <><section className="card source-panel"><h3>Cost by source <span className="muted">(selected period)</span></h3><p>Metered electricity costs and separately attributed system activity.</p><div className="source-grid">{[
  ['home','Whole home',money(m.import),cost.import_kwh==null?'Energy unavailable':`${cost.import_kwh} kWh`,'Includes any heat pump and EV use'],
  ['heating','Heat pump',hpValue,hpDetail,'Part of whole-home import, not an extra charge'],
- ['car','EV charging','Unavailable','No verified session totals','Included in whole-home import'],
+ ['car','EV charging',evValue(ev?.current),evDetail(ev?.current),'Estimated from your meter · included in whole-home import'],
  ['solar','Solar (self-used)',solarValue,solarDetail,'Avoided import, not a bill credit'],
- ['grid-export','Export income',m.export===null?'Unavailable':money(-m.export),cost.export_kwh==null?'Energy unavailable':`${cost.export_kwh} kWh`,'Already deducted from net cost'],
- ].map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><img src={'ui/icons/'+icon+'.svg'} alt=""/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive: the heat pump is part of whole-home import, and solar's value is import it avoided at each half-hour's price. A + means some energy had no price yet. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
+ ['grid-export','Export income',m.export===null?exportState(cost).value:money(-m.export),exportState(cost).detail,'Already deducted from net cost'],
+ ].map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><img src={'ui/icons/'+icon+'.svg'} alt=""/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive: the heat pump and EV charging are part of whole-home import, and solar's value is import it avoided at each half-hour's price. A + means some energy had no price yet. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
  <div className="chart-heading"><div><h3>Device and system insights</h3><p>Performance and data availability for connected systems.</p></div><RouteLink href="/settings/integrations">Manage integrations →</RouteLink></div><div className="system-insights">{insights.map(([name,hint,label,ok])=><article key={name}><h4>{name}</h4><span className={'system-status'+(ok?' connection-ok':'')}>{label}</span><p>{hint}</p></article>)}<EvSummary value={ev}/></div></section></>
 }

@@ -8,3 +8,8 @@ DEVICES = '''query LifnaDevices($account: String!) {
 DISPATCHES = '''query LifnaDispatches($device: String!) {
   flexPlannedDispatches(deviceId: $device) { start end energyAddedKwh type }
 }'''
+# Past smart-charge slots Octopus actually ran. Best effort: an account without
+# Intelligent Octopus returns an error or null, which is never treated as "no charging".
+COMPLETED_DISPATCHES = '''query LifnaCompletedDispatches($account: String!) {
+  completedDispatches(accountNumber: $account) { start end delta }
+}'''
