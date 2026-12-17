@@ -1,0 +1,49 @@
+.usage-page { display: grid; gap: 16px; }
+.usage-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.usage-nav { display: flex; gap: 6px; align-items: center; }
+.usage-nav button { min-width: 44px; min-height: 40px; font-size: 1.2rem; }
+.usage-nav input { min-height: 40px; border: 1px solid var(--line); border-radius: var(--lifna-radius-control); padding: 6px 8px; font: inherit; }
+.usage-card { display: grid; gap: 12px; }
+.usage-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.segmented.small button { min-height: 34px; padding: 6px 12px; font-size: .8rem; }
+.usage-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.usage-summary dt { color: var(--muted); font-size: .78rem; }
+.usage-summary dd { margin: 2px 0 0; font-weight: 650; }
+.usage-summary dd small { display: block; color: var(--muted); font-weight: 400; font-size: .72rem; }
+.usage-summary dd.hero { font-size: 1.5rem; }
+.usage-chart svg, .rate-strip svg { width: 100%; height: auto; display: block; }
+.usage-chart .grid, .rate-strip .grid { stroke: var(--line); stroke-dasharray: 3 3; }
+.usage-chart .axis-line { stroke: var(--muted); }
+.usage-chart .tick, .rate-strip .tick { fill: var(--muted); font-size: 10px; }
+.usage-chart .hit { fill: transparent; }
+.usage-chart g:focus { outline: none; }
+.usage-chart g:focus .hit, .usage-chart g:hover .hit { fill: var(--lifna-purple-50); }
+.seg-peak, .seg-standard { fill: var(--lifna-primary); background: var(--lifna-primary); }
+.seg-off_peak { fill: #0d9488; background: #0d9488; }
+.seg-ev { fill: #d97706; background: #d97706; }
+.seg-unpriced { fill: #94a3b8; background: #94a3b8; }
+.usage-tooltip { display: flex; flex-wrap: wrap; gap: 4px 14px; min-height: 22px; font-size: .78rem; color: var(--ink); }
+.usage-legend { display: flex; gap: 16px; list-style: none; margin: 0; padding: 0; font-size: .8rem; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.rate-strip { margin: 0; }
+.rate-strip figcaption { color: var(--muted); font-size: .75rem; }
+.rate-line { fill: none; stroke: var(--ink); stroke-width: 2; }
+.usage-table table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+.usage-table th, .usage-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.usage-basis, .usage-note { color: var(--muted); font-size: .78rem; margin: 0; }
+.forecast-card { display: grid; gap: 10px; }
+.forecast-days, .solar-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.forecast-days li { display: grid; grid-template-columns: 70px 80px 1fr 70px 60px; gap: 8px; align-items: center; font-size: .82rem; }
+.forecast-days .temp { color: var(--muted); }
+.forecast-days .meter { height: 8px; background: var(--lifna-purple-50); border-radius: 4px; overflow: hidden; }
+.forecast-days .meter i { display: block; height: 100%; background: var(--lifna-primary); border-radius: 4px; }
+.solar-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.solar-days li { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 8px 4px; border: 1px solid var(--line); border-radius: var(--lifna-radius-control); font-size: .78rem; }
+.solar-days li.rating-sunny { border-color: #d97706; background: #fffbeb; }
+.solar-days .sun-icon { font-size: 1.3rem; }
+.solar-days small { color: var(--muted); }
+@media (max-width: 640px) {
+  .solar-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .forecast-days li { grid-template-columns: 60px 1fr 60px 52px; }
+  .forecast-days .temp { display: none; }
+}

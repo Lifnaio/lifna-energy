@@ -127,6 +127,8 @@ class OctopusConfiguration(BaseModel):
     off_peak_start: str | None = Field(default=None, pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
     off_peak_end: str | None = Field(default=None, pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
     policy_effective_from: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
+    ev_charger_kw: float | None = Field(default=None, ge=1, le=22)
+    solar_kwp: float | None = Field(default=None, gt=0, le=50)
 
 
 class OctopusHistoryRequest(BaseModel):
@@ -266,7 +268,7 @@ def demo_dashboard() -> dict:
     return dashboard()
 
 
-def weather_for_account(account) -> dict:
+def weather_integration_for_account(account) -> WeatherIntegration:
     """Use the confirmed onboarding location without returning its coordinates."""
     with SessionLocal() as db:
         record = db.get(SettingRecord, f"onboarding:{account.id}")
@@ -274,10 +276,14 @@ def weather_for_account(account) -> dict:
         try:
             location = json.loads(record.value).get("location") or {}
             if location.get("latitude") is not None and location.get("longitude") is not None:
-                return WeatherIntegration(location["latitude"], location["longitude"], location.get("timezone") or settings.timezone).current()
+                return WeatherIntegration(location["latitude"], location["longitude"], location.get("timezone") or settings.timezone)
         except (ValueError, TypeError):
             pass
-    return WeatherIntegration(settings.weather_latitude, settings.weather_longitude, settings.timezone).current()
+    return WeatherIntegration(settings.weather_latitude, settings.weather_longitude, settings.timezone)
+
+
+def weather_for_account(account) -> dict:
+    return weather_integration_for_account(account).current()
 
 
 @app.get("/api/v1/integrations")
@@ -365,6 +371,32 @@ def octopus_data(period: Literal['today', 'week', 'month', 'year', 'custom'] = '
     if period=='custom' and (not start or not date):
         raise HTTPException(status_code=400,detail='Choose both dates for a custom range.')
     return octopus_action(lambda: octopus_service.overview(account.id, period, date, start))
+
+
+@app.get("/api/v1/energy/usage")
+def energy_usage(period: Literal['day', 'week', 'month', 'year'] = 'day', date: str | None = None,
+                 direction: Literal['import', 'export'] = 'import', lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Octopus-style usage: half-hours or daily/monthly bars split into peak and off-peak, with an EV estimate."""
+    account = require_account(lifna_session)
+    if date:
+        from datetime import date as Date
+        try:
+            Date.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Choose a valid date.") from None
+    try:
+        return octopus_service.usage_view(account.id, period, date, direction)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@app.get("/api/v1/energy/forecast")
+def energy_forecast(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Week ahead from the weather forecast: heat pump running cost and sunny days for solar."""
+    account = require_account(lifna_session)
+    from .integrations.octopus_platform.forecast import energy_forecast as build
+    weather_daily = weather_integration_for_account(account).daily_forecast()
+    return build(account.id, weather_daily)
 
 
 @app.post("/api/v1/integrations/octopus/test")

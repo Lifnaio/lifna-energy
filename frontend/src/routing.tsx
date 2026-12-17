@@ -17,6 +17,7 @@ export function useRoute() {
 }
 export function routePage(path: string) {
   if (path === '/' || path === '/home') return 'Home'
+  if (path === '/usage') return 'Usage'
   if (path === '/costs') return 'Costs'
   if (path === '/ev-charging') return 'EV Charging'
   if (path === '/heating') return 'Heating'

@@ -283,6 +283,12 @@ def overview(household,period='today',date=None,from_date=None):
             'tariff_details':tariff_details(points,rates,config),
             'dispatch':store.get('dispatch',default={'state':'select_device','slots':[],'actual_status':'unknown'}),'rewards':rewards.summary(),'plan':store.get('plan',default={'message':'Connect Octopus and select your property to start observation.','mode':'observe','commands':[]})}
 
+def usage_view(household,period='day',date=None,direction='import'):
+    from .usage import usage, dispatch_windows
+    store=Store(household);config=store.get('config',default={});points=selected_points(store.get('properties',default=[]),config)
+    dispatches=dispatch_windows(store.rows('dispatch_snapshot')+[store.get('dispatch',default={})])
+    return usage(points,store.rows('reading'),store.rows('rate'),config,period,date,direction,dispatches=dispatches)
+
 def run_job(household,kind):
     store=Store(household);owner=store.claim(kind)
     if not owner: return

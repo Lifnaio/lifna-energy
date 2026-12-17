@@ -6,6 +6,17 @@ All notable changes are documented here.
 
 ### Added
 
+- Usage page (`/usage`): Day, Week, Month and Year views of import or export, in
+  kWh or £, split into peak and off-peak using the tariff's off-peak window (or
+  each day's cheaper half-hours when no window is known). The Day view shows
+  half-hourly bars, a separate unit-rate strip and a half-hourly table. A Home &
+  EV / Home / EV switch uses an estimated EV share from the meter's shape.
+  API: `GET /api/v1/energy/usage`.
+- Week-ahead forecast from Open-Meteo (`GET /api/v1/energy/forecast`): heat pump
+  running cost from a degree-day model of your own usage (measured heat pump
+  electricity from a plugin when available, otherwise whole-home minus EV), and
+  a sunny-days outlook with estimated solar generation. Shown on Usage and Heating.
+- Octopus settings accept an EV charger power and a solar array size (kWp).
 - Plugin foundation: installed Python packages can register plugins under the
   `lifna_energy.plugins` entry point, built against the public `lifna_energy.sdk`.
   Only plugins listed in `ENABLED_PLUGINS` are loaded. Households enable plugins,
