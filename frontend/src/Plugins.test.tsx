@@ -78,6 +78,9 @@ it('summarises state and formats readings', () => {
   expect(pluginState({ ...base, enabled: true, job_state: [{ job: 'live', next_run: 0, running: false, failures: 2, last_success: 1, last_error: 'quota' }] }).label).toBe('Needs attention')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_power_w', value: 850.4, observed_at: '', quality: '' })).toBe('850 W')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_kwh', value: 0.9, observed_at: '', quality: '' })).toBe('0.90 kWh')
+  expect(formatReading({ device_id: 'd', metric: 'x-meross-heating', value: 1, observed_at: '', quality: '' })).toBe('Yes')
+  expect(formatReading({ device_id: 'd', metric: 'x-meross-online', value: 0, observed_at: '', quality: '' })).toBe('No')
+  expect(formatReading({ device_id: 'd', metric: 'x-meross-mode', value: 'schedule', observed_at: '', quality: '' })).toBe('Schedule')
 })
 
 it('groups readings by named device with live values before hourly energy', () => {

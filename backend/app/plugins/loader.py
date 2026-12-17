@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 # they work whether or not lifnaEnergy itself was pip-installed.
 BUILTIN_PLUGINS = {
     "org.lifnaenergy.vaillant": "lifna_energy.plugins.vaillant:VaillantPlugin",
+    "org.lifnaenergy.meross": "lifna_energy.plugins.meross:MerossPlugin",
 }
 
 

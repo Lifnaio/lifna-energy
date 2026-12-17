@@ -20,11 +20,16 @@ const METRIC_NAMES: Record<string, string> = {
   heat_pump_electric_power_w: 'Heat pump power', heat_pump_electric_kwh: 'Heat pump electricity',
   heat_pump_heat_kwh: 'Heat generated', 'x-vaillant-water_pressure_bar': 'Water pressure',
   'x-vaillant-environment_kwh': 'Heat taken from outside air',
+  'x-meross-mode': 'Mode', 'x-meross-heating': 'Heating now', 'x-meross-window_open': 'Window open',
+  'x-meross-online': 'Online', plug_on: 'Switched on',
 }
+// Metrics stored as 1/0 (or True/False text) that read better as Yes/No.
+const YES_NO = new Set(['plug_on', 'x-meross-heating', 'x-meross-window_open', 'x-meross-online'])
 const titleCase = (value: string) => value.replace(/^x-[a-z0-9]+-/, '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export function metricLabel(metric: string) { return METRIC_NAMES[metric] ?? titleCase(metric) }
 export function formatReading(reading: Reading) {
-  if (typeof reading.value !== 'number') return String(reading.value)
+  if (YES_NO.has(reading.metric)) return [1, '1', 'true', 'True'].includes(reading.value as never) ? 'Yes' : 'No'
+  if (typeof reading.value !== 'number') return String(reading.value).replace(/^./, c => c.toUpperCase())
   const unit = Object.entries(UNITS).find(([suffix]) => reading.metric.endsWith(suffix))?.[1] ?? ''
   const digits = unit === 'W' ? 0 : unit === 'kWh' ? 2 : 1
   return `${reading.value.toFixed(digits)}${unit && unit !== '%' && unit !== '°C' ? ' ' : ''}${unit}`
