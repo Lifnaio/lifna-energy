@@ -13,3 +13,5 @@ a:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid var
 .settings-page .octopus-form{display:grid;gap:16px;max-width:600px}.settings-page label{display:grid;gap:8px}.settings-page .inline-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
 @media(max-width:600px){.top-nav a{flex-direction:column;gap:4px;padding:8px;font-size:13px}.settings-page .card{padding:18px}.provider-heading{align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+.plugin-settings{display:grid;gap:12px}.plugin-settings select{width:100%;min-height:44px;padding:12px;border:1px solid #cbd5e1;border-radius:var(--lifna-radius-control);font:inherit;background:#fff}.plugin-settings h4{margin:16px 0 0}
+.plugin-readings{width:100%;border-collapse:collapse}.plugin-readings th,.plugin-readings td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--lifna-border);font-weight:400}.plugin-readings th{font-weight:600}.plugin-readings td:nth-child(2){font-variant-numeric:tabular-nums;white-space:nowrap}

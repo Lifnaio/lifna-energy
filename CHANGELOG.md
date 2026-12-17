@@ -17,6 +17,12 @@ All notable changes are documented here.
 
 ### Added
 
+- Settings › Integrations now lets each household connect plugins loaded on the
+  server (starting with Vaillant): enter the login, pick settings, see connection
+  state, latest readings and update schedule, pause, update now, or disconnect and
+  remove data. Saved logins are never shown. Turning a plugin on now requires its
+  login to be saved first, and Vaillant explains network failures plainly.
+
 - Vaillant plugin (`org.lifnaenergy.vaillant`, read-only): reads temperatures,
   setpoints, hot water, heat pump power and hourly energy from the myVAILLANT cloud
   through the unofficial myPyllant library. Polls slowly and pauses for three

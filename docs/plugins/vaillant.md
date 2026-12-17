@@ -44,12 +44,15 @@ for display.
 ## Set up
 
 1. Add `org.lifnaenergy.vaillant` to `ENABLED_PLUGINS` and redeploy.
-2. Save the myVAILLANT email and password:
-   `PUT /api/v1/plugins/org.lifnaenergy.vaillant/credentials` with
-   `{"values": {"username": "…", "password": "…"}}`. They are encrypted with
-   `CREDENTIALS_KEY` and never returned.
-3. Enable it: `PUT /api/v1/plugins/org.lifnaenergy.vaillant` with
-   `{"enabled": true, "config": {"brand": "vaillant", "country": "unitedkingdom"}}`.
+2. In the app, open Settings › Integrations › Vaillant, enter the myVAILLANT email
+   and password, check the brand and country, and choose **Save and connect**.
+   The login is encrypted with `CREDENTIALS_KEY` and never shown again. The first
+   readings usually arrive within a minute.
+
+The same can be done through the API: `PUT /api/v1/plugins/org.lifnaenergy.vaillant/credentials`
+with `{"values": {"username": "…", "password": "…"}}`, then
+`PUT /api/v1/plugins/org.lifnaenergy.vaillant` with
+`{"enabled": true, "config": {"brand": "vaillant", "country": "unitedkingdom"}}`.
 
 Controls (quick veto, hot water boost) are not implemented; they come in a later
 phase behind the safety gate.

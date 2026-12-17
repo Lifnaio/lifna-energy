@@ -101,6 +101,11 @@ async def change_install(plugin_id: str, change: InstallChange, lifna_session: s
     account = _account(lifna_session)
     loaded = _loaded(plugin_id)
     config = validate_config(loaded.manifest, change.config) if change.config is not None else None
+    if change.enabled:
+        saved = store.secret_fields_saved(account.id, plugin_id)
+        missing = [field for field in loaded.manifest.secret_fields if field not in saved]
+        if missing:
+            raise HTTPException(status_code=400, detail="Save the plugin's login details before turning it on.")
     store.save_install(account.id, loaded.manifest, enabled=change.enabled, config=config)
     if change.enabled:
         store.ensure_jobs(account.id, loaded.manifest)

@@ -268,7 +268,14 @@ class ApiTests(Fixture):
         self.assertEqual(list(listing["plugins"][0]["credentials_saved"]), ["api_key"])
         self.assertEqual(self.store.secrets(7, FakePlugin.manifest), {"api_key": "private-key-123"})
 
+    def test_enable_requires_saved_credentials(self):
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(api.change_install("org.example.meter", api.InstallChange(enabled=True), "s"))
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertIsNone(self.store.install(7, "org.example.meter"))
+
     def test_enable_and_configure_validates_settings(self):
+        api.save_credentials("org.example.meter", api.SecretValues(values={"api_key": "k"}), "s")
         result = asyncio.run(api.change_install("org.example.meter", api.InstallChange(enabled=True, config={"site": "home"}), "s"))
         self.assertTrue(result["enabled"])
         self.assertEqual(result["job_state"][0]["job"], "live")
