@@ -12,6 +12,7 @@ import { OctopusSettings, OctopusCosts, OctopusHome } from './Octopus'
 import {LiveEnergy} from './LiveEnergy'
 import {EvCharging} from './EvCharging'
 import {UsageScreen} from './Usage'
+import {ImportBanner} from './ImportBanner'
 import {EnergyForecast} from './EnergyForecast'
 import { PluginSettings, pluginState, type LoadedPlugin } from './Plugins'
 import { HeatPumpPanel } from './Heating'
@@ -111,6 +112,7 @@ function App() {
  if(auth==='signed-out')return <AuthGate onAuthenticated={()=>{setSetup('checking');setAuth('signed-in');if(['/login','/register'].includes(route.pathname))navigate(safeDestination(route.searchParams.get('returnTo')),true)}}/>
  if(setup==='required'||route.pathname==='/settings/setup')return <Onboarding onComplete={()=>{setSetup('complete');setAttempt(value=>value+1);if(route.pathname==='/settings/setup')navigate('/settings')}}/>
  return <div className="app-shell workspace-shell"><header className="app-header"><div className="brand-lockup"><img src="/ui/brand/lifnaEnergy-logo.svg?v=lifna-ui" alt="lifnaEnergy"/><p>A comfortable home. Smarter energy.</p></div><TopNav page={page}/></header>
+ <ImportBanner/>
  {page==='Not Found'?<main><Card><h2>Page not found</h2><p>This address does not match a lifnaEnergy page.</p><RouteLink href="/home">Go to Home</RouteLink></Card></main>:page==='Admin'?<AdminScreen/>:error?<main><Card><h2>Unable to load readings</h2><p role="alert">{error}</p><button onClick={()=>setAttempt(value=>value+1)}>Retry</button></Card></main>:!data?<div className="app-state" role="status">Fetching current readings…</div>:page==='Home'?<HomeScreen data={data} live={live}/>:page==='Usage'?<UsageScreen/>:page==='Costs'?<OctopusCosts/>:page==='EV Charging'?<EvCharging/>:<HeatingScreen data={data}/>}</div>
 }
 

@@ -6,6 +6,9 @@ All notable changes are documented here.
 
 ### Added
 
+- A history import in progress now shows as a banner at the top of every page,
+  with weeks imported, how far back it has reached and a progress bar. It links
+  to Octopus settings and disappears when the import finishes.
 - Heating page shows the heat pump when Vaillant is connected: room, outdoor,
   hot water and flow temperatures, current power, today's electricity, heat,
   efficiency (COP) and cost, and a seven-day table. Without a heat pump the
