@@ -6,6 +6,17 @@ All notable changes are documented here.
 
 ### Added
 
+- Home page: **Energy through the day** graph of GivEnergy solar, home use, grid,
+  battery power and battery charge in five-minute steps, with the inverter's day
+  totals and previous/next day and date picking for past days.
+- Costs → Cost by source: Heat pump (metered electricity priced at each hour's
+  import rate, with COP) and Solar (self-used solar valued at the import it
+  avoided, each half-hour priced) are filled in. Device insights show heat pump,
+  solar and battery figures for the period.
+- Met Office Weather DataHub: save an API key (checked, then stored encrypted) and
+  it is used when Open-Meteo is unavailable, for current weather and the week's
+  forecast.
+
 - Home page leads with live GivEnergy readings when they are recent (last 10
   minutes): grid import and export, solar, battery charge and direction, home use
   and a flow diagram, with today's totals. The Octopus Home Mini card is one click

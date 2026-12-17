@@ -241,6 +241,14 @@ class PluginStore:
             return [{"plugin_id": row.plugin_id, "device_id": row.device_id, "metric": row.metric, "value": row.value,
                      "observed_at": _aware(row.observed_at)} for row in db.scalars(query) if row.value is not None]
 
+    def first_reading_at(self, household_id: int, metrics: Iterable[str]) -> datetime | None:
+        """When the earliest stored reading of any of these metrics was observed."""
+        query = select(func.min(ReadingRecord.observed_at)).where(
+            ReadingRecord.household_id == household_id, ReadingRecord.metric.in_(list(metrics)))
+        with self.sessions() as db:
+            first = db.scalar(query)
+        return _aware(first) if first else None
+
     def latest_for_household(self, household_id: int) -> list[dict]:
         """The newest reading of each device and metric across every plugin."""
         newest = (select(ReadingRecord.plugin_id, ReadingRecord.device_id, ReadingRecord.metric,

@@ -52,6 +52,7 @@ export function HistoricalCosts(){
  const route=useRoute(),period=route.searchParams.get('period')||'today',selected=route.searchParams.get('date')||day(new Date()),start=route.searchParams.get('start')||selected
  const params=new URLSearchParams({period,date:selected,...(period==='custom'?{start}:{})})
  const {data,error,busy,load}=useData(base+'/data?'+params,true)
+ const {data:sources}=useData('/api/v1/costs/sources?'+params)
  const [message,setMessage]=useState(''),[refreshing,setRefreshing]=useState(false);const pending=useRef(false)
  function filters(values:Record<string,string>){const url=new URL(route);for(const [key,value] of Object.entries(values))url.searchParams.set(key,value);navigate(url.pathname+url.search)}
 
@@ -71,7 +72,7 @@ export function HistoricalCosts(){
  <EnergyCostChart current={cost} previous={previous} compare={route.searchParams.get('compare')==='previous'} onCompare={enabled=>filters({compare:enabled?'previous':'none'})} group={['day','week','month'].includes(route.searchParams.get('group')||'')?route.searchParams.get('group') as 'day'|'week'|'month':period==='year'?'month':'day'} onGroup={group=>filters({group})}/>
  <CostsAndForecast data={data}/>
  <HeatPumpCosts period={period} date={selected} start={start} importGbp={cost?.import_gbp!=null?Number(cost.import_gbp):null}/>
- <SourceInsights cost={cost} ev={data.ev}/>
+ <SourceInsights cost={cost} ev={data.ev} sources={sources}/>
  <Disclosure title="Detailed import & export history" hint="Explore interval energy, tariff bands and previous-period charts.">
  <div className="chart-switch" aria-label="Electricity direction"><button aria-pressed={!exporting} onClick={()=>filters({flow:'import'})}>Import</button><button aria-pressed={exporting} onClick={()=>filters({flow:'export'})}>Export</button></div>
  {(cost.manual_price_count>0||previous.manual_price_count>0)&&<p className="saved-note" role="status">Estimated using your entered tariff where supplier prices are missing. This may affect the selected or previous period; it is not verified supplier billing.</p>}
