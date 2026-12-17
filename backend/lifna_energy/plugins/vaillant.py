@@ -55,9 +55,12 @@ class VaillantPlugin(Plugin):
                            "Saunier Duval, Glow-worm and Bulex systems on the same app platform"),
         execution_location="server",
         configuration_schema={"properties": {
-            "brand": {"type": "string", "enum": BRANDS, "default": "vaillant"},
-            "country": {"type": "string", "default": "unitedkingdom"},
-        }},
+            "brand": {"type": "string", "title": "Brand", "enum": BRANDS, "default": "vaillant",
+                      "enumNames": ["Vaillant", "Saunier Duval", "Glow-worm", "Bulex", "DemirDöküm"]},
+            "country": {"type": "string", "title": "Country (as chosen in the myVAILLANT app)",
+                        "default": "unitedkingdom",
+                        "description": "Lower case with no spaces, for example unitedkingdom, ireland or germany."},
+        }, "secret_titles": {"username": "myVAILLANT email", "password": "myVAILLANT password"}},
         secret_fields=("username", "password"),
         required_permissions=("network:identity.vaillant-group.com", "network:api.vaillant-group.com"),
         license="Apache-2.0",
@@ -141,6 +144,8 @@ class VaillantPlugin(Plugin):
             return PluginError("myVAILLANT did not accept the email or password.")
         if name == "RealmInvalid":
             return PluginError("Check the brand and country settings.")
+        if isinstance(error, (ConnectionError, OSError, TimeoutError)) or name.startswith(("ClientConnector", "ServerDisconnected", "ServerTimeout")):
+            return PluginError("Could not reach myVAILLANT; it will try again automatically.")
         if status == 403:
             await self._forget(context.household_id)
             return PluginError("myVAILLANT refused access; it may be rate limiting this account.")

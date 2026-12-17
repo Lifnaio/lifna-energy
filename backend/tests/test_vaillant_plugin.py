@@ -135,6 +135,14 @@ class VaillantPluginTests(unittest.TestCase):
         self.assertNotIn("pw", str(error.exception))
         self.assertEqual(plugin._clients, {})
 
+    def test_network_failures_are_explained(self):
+        class ClientConnectorDNSError(OSError):
+            pass
+        plugin = VaillantPlugin(api_factory=lambda *a: FakeApi(*a, fail=ClientConnectorDNSError("dns")))
+        with self.assertRaises(PluginError) as error:
+            asyncio.run(plugin.run_job("live", context()))
+        self.assertIn("Could not reach", str(error.exception))
+
     def test_quota_errors_back_off_three_hours(self):
         error = Exception("Quota Exceeded")
         error.status = 403
