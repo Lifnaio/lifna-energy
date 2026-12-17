@@ -22,6 +22,8 @@ from . import rewards
 from .schedules import supplier_schedule
 
 logger=logging.getLogger(__name__)
+# Octopus allows up to 1,500 rows per page; 100 meant dozens of requests per sync and hit rate limits.
+PAGE_SIZE=1500
 _lock=threading.RLock()
 _clients={}
 
@@ -156,12 +158,17 @@ def sync_meter(household,owner,window=None):
     if not points:
         store.put('health',{**previous,'connected':True,'state':'select_property','message':'Select a property with electricity meters.'});return
     now=datetime.now(timezone.utc);cursor=store.get('cursor',default={})
-    start=now-timedelta(days=min(config.get('backfill_days',90),7) if not cursor.get('at') else config.get('backfill_days',90))
-    if cursor.get('at'): start=max(start,instant(cursor['at'])-timedelta(days=config.get('overlap_days',7)))
+    backfill=config.get('backfill_days',90)
+    # The first sync fetches a week so the dashboard fills quickly. The next one
+    # fetches the full backfill window once; after that only recent days are
+    # rechecked. (Previously the full window was never fetched.)
+    if not cursor.get('at'): start=now-timedelta(days=min(backfill,7))
+    elif not cursor.get('backfilled'): start=now-timedelta(days=backfill)
+    else: start=max(now-timedelta(days=backfill),instant(cursor['at'])-timedelta(days=config.get('overlap_days',7)))
     finish=now
     job_kind='history' if window else 'meter'
     if window: start,finish=window
-    query={'period_from':utc(start),'period_to':utc(finish),'page_size':100,'order_by':'period'}
+    query={'period_from':utc(start),'period_to':utc(finish),'page_size':PAGE_SIZE,'order_by':'period'}
     read_count=0;rate_failures=0
     for point in points:
         for meter in point['meters']:
@@ -193,7 +200,7 @@ def sync_meter(household,owner,window=None):
                 if point['is_export'] and kind=='standing': continue
                 try:
                     # Revisit rate history so a previously unavailable resource can recover.
-                    for page in transport.pages(resource,{'period_from':utc(start if window else now-timedelta(days=config.get('backfill_days',90))),'period_to':utc(finish if window else now+timedelta(days=2)),'page_size':100},private=False):
+                    for page in transport.pages(resource,{'period_from':utc(start if window else now-timedelta(days=config.get('backfill_days',90))),'period_to':utc(finish if window else now+timedelta(days=2)),'page_size':PAGE_SIZE},private=False):
                         store.heartbeat(job_kind,owner)
                         store.put_many('rate',[(f"{tariff}:{kind}:{r['valid_from']}:{r.get('payment_method')}",{'tariff':tariff,'product':agreement['product'],'kind':kind,'valid_from':r['valid_from'],'valid_to':r.get('valid_to'),'payment_method':r.get('payment_method'),'inc_vat':str(r['value_inc_vat']),'exc_vat':str(r.get('value_exc_vat')),'source':'octopus-rest-'+resource,'fetched_at':utc(now)}) for r in page if r.get('value_inc_vat') is not None])
                 except ProviderError as error:
@@ -208,7 +215,7 @@ def sync_meter(household,owner,window=None):
             rate_failures+=1
     from .historical_rates import sync_missing_export
     export_result=sync_missing_export(store,gql,saved['account_number'],points,start,finish,now,lambda:store.heartbeat(job_kind,owner))
-    if not window: store.put('cursor',{'at':utc(now)})
+    if not window: store.put('cursor',{'at':utc(now),'backfilled':bool(cursor.get('at'))})
     store.put('tariff_health',{'state':'partial' if rate_failures else 'available'})
     store.put('health',{'connected':True,'state':'ready','progress':read_count,'last_success':utc(now),'message':'Historical meter sync complete. Supplier readings can arrive a day or more late.'})
     publish_plan(household,'tariff_or_readings_updated')

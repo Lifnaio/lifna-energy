@@ -7,6 +7,7 @@ from .schedules import supplier_schedule
 from .fallback import fallback_rate
 
 VERSION = 'octopus-published-meter-v1'
+PUBLISH_DELAY = timedelta(days=2)
 LONDON = ZoneInfo('Europe/London')
 
 def instant(value):
@@ -94,7 +95,19 @@ def meter_rate(rates, tariff, start, end, config):
     if end and band(end-timedelta(microseconds=1))!=kind:return None
     return rate_at(rates,tariff,kind,start,end,config.get('payment_method'))
 
-def costs(points, readings, rates, start, end, config, chart_granularity=None):
+def same_interval(rows):
+    """Collapse identical readings of one interval reported under several meter serials.
+
+    Octopus often lists more than one serial on an MPAN (for example after a
+    meter exchange or a SMETS1 migration) and returns the same consumption for
+    each. Identical copies are one reading; differing values stay ambiguous.
+    """
+    unique={}
+    for row in rows:
+        unique.setdefault((instant(row['end']),Decimal(str(row['kwh']))),row)
+    return list(unique.values())
+
+def costs(points, readings, rates, start, end, config, chart_granularity=None, now=None):
     """Retain raw precision, half-even consumption rounding, no inferred EV split."""
     rate_rows=rates
     rates=RateIndex(rates)
@@ -127,6 +140,7 @@ def costs(points, readings, rates, start, end, config, chart_granularity=None):
         t=instant(row['start'])
         if row['mpan'] in point_ids and start<=t<end and instant(row['end'])<=end:
             grouped.setdefault((row['mpan'],row['start']),[]).append(row)
+    grouped={key:same_interval(rows) for key,rows in grouped.items()}
     conflicts=0
     overlapping=set()
     for mpan in point_ids:
@@ -137,14 +151,26 @@ def costs(points, readings, rates, start, end, config, chart_granularity=None):
             for prior in open_rows:
                 overlapping.add((mpan,prior['start']));overlapping.add((mpan,row['start']))
             open_rows.append(row)
+    # Octopus publishes smart meter readings in batches, usually a day or more
+    # late. Recent half-hours after a meter's newest reading are awaiting the
+    # supplier, not missing.
+    newest={}
+    for row in readings:
+        if row['mpan'] in point_ids:
+            finish=instant(row['end'])
+            if row['mpan'] not in newest or finish>newest[row['mpan']]: newest[row['mpan']]=finish
+    publish_window=(now or datetime.now(timezone.utc))-PUBLISH_DELAY
+    pending=0
     for point in points:
         direction='export' if point['is_export'] else 'import'
         rates=RateIndex([r for r in rate_rows if not r.get('mpan') or r['mpan']==point['mpan']])
+        awaiting=max(newest.get(point['mpan'],publish_window),publish_window)
         t=start
         while t+timedelta(minutes=30)<=end:
             if agreement_at(point,t,t+timedelta(minutes=30)):
                 expected+=1
                 chart_bucket(t,direction)['expected']+=1
+                if t>=awaiting: pending+=1
             t+=timedelta(minutes=30)
         for (mpan,stamp), rows in grouped.items():
             if mpan!=point['mpan']: continue
@@ -209,7 +235,8 @@ def costs(points, readings, rates, start, end, config, chart_granularity=None):
     payment_method_needed=bool(missing_rates) and config.get('payment_method') not in ('DIRECT_DEBIT','NON_DIRECT_DEBIT') and any(r['tariff'] in tariffs and r.get('payment_method') for r in rate_rows)
     if payment_method_needed: gaps.append('Octopus publishes different Direct Debit and non-Direct Debit prices for your tariff. Choose your payment method in Settings to price these intervals.')
     if manual_prices: gaps.append('Estimated using your entered tariff for missing supplier prices. This is not verified supplier billing.')
-    if expected>present: gaps.append('Some supplier intervals have not arrived.')
+    if pending: gaps.append(f'{pending} recent half-hours have not been published by Octopus yet. Smart meter readings usually arrive within a day or two.')
+    if expected>present+pending: gaps.append('Some supplier intervals have not arrived. Import history in Settings to fetch older readings.')
     if missing_rates: gaps.append('Some rates or standing charges are unavailable/ambiguous; those charges are excluded.')
     if missing_rates: gaps.append('Timestamped supplier rates are used first. Recognised day/night tariffs use dated supplier terms; older or unknown switching schedules need confirmation in Octopus settings.')
     if conflicts: gaps.append('Overlapping replacement-meter readings require review; ambiguous intervals are excluded.')
@@ -226,7 +253,7 @@ def costs(points, readings, rates, start, end, config, chart_granularity=None):
             'export_pricing':{'priced_kwh':str(export_priced_kwh),'unpriced_kwh':str(export_unpriced_kwh),'manual_kwh':str(export_manual_kwh),'missing_intervals':export_missing,'average_pence':str((totals['export']*100/export_priced_kwh).quantize(Decimal('.001'))) if export_priced_kwh else None,'income_gbp':money(totals['export']) if export_priced_kwh or (direction_count['export'] and not export_unpriced_kwh) else None},
             'payment_method_needed':payment_method_needed,'manual_price_count':manual_prices,'pricing_source':'includes_user_tariff' if manual_prices else 'supplier_rates',
             'import_gbp':money(totals['import']),'export_gbp':money(totals['export']),'standing_gbp':money(totals['standing']),'net_gbp':money(totals['import']+totals['standing']-totals['export']),
-            'expected_intervals':expected,'received_intervals':present,'priced_intervals':priced,'missing_intervals':max(0,expected-present),'complete':expected>0 and expected==present and not missing_rates and not conflicts,'gaps':gaps,'home_ev_split':None,
+            'expected_intervals':expected,'received_intervals':present,'priced_intervals':priced,'missing_intervals':max(0,expected-present-pending),'pending_intervals':pending,'complete':expected>0 and expected==present and not missing_rates and not conflicts,'gaps':gaps,'home_ev_split':None,
             'chart_granularity':granularity,'chart':serialize_chart(chart,'import'),
             'export_chart':serialize_chart(export_chart,'export'),
             'daily':[{'date':day,**{k:(money(v) if isinstance(v,Decimal) else v) for k,v in bucket.items()},'net':money(bucket['import']+bucket['standing']-bucket['export'])} for day,bucket in sorted(daily.items())]}

@@ -4,6 +4,17 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Octopus sync now fetches the full initial history (`backfill_days`, 90 by
+  default). Before, only the first week was ever fetched unless a history import
+  was run, so month and year views showed very low reading coverage.
+- Identical readings reported under two meter serials on the same MPAN now count
+  once instead of being excluded as conflicting replacement-meter readings.
+- Data status coverage leaves out recent half-hours Octopus hasn't published yet
+  (readings usually arrive a day or two late) and says so.
+- Octopus requests use 1,500-row pages instead of 100, cutting requests per sync.
+
 ### Added
 
 - Vaillant plugin (`org.lifnaenergy.vaillant`, read-only): reads temperatures,
