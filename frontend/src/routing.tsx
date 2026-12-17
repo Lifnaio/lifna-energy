@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type AnchorHTMLAttributes } from 'react'
+import { stripBase, withBase } from './base'
 
 export function safeDestination(value: string | null): string {
   if (!value || !value.startsWith('/') || /[\\\s]/.test(value) || value.startsWith('//')) return '/home'
@@ -7,12 +8,12 @@ export function safeDestination(value: string | null): string {
   return url.pathname + url.search
 }
 export function navigate(url: string, replace = false) {
-  history[replace ? 'replaceState' : 'pushState'](null, '', safeDestination(url))
+  history[replace ? 'replaceState' : 'pushState'](null, '', withBase(safeDestination(url)))
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 const subscribe = (notify: () => void) => { window.addEventListener('popstate', notify); return () => window.removeEventListener('popstate', notify) }
 export function useRoute() {
-  const value = useSyncExternalStore(subscribe, () => location.pathname + location.search)
+  const value = useSyncExternalStore(subscribe, () => stripBase(location.pathname) + location.search)
   return new URL(value, location.origin)
 }
 export function routePage(path: string) {
@@ -26,10 +27,10 @@ export function routePage(path: string) {
 }
 export function setFilter(key: string, value: string) {
   const url = new URL(location.href); value ? url.searchParams.set(key, value) : url.searchParams.delete(key)
-  navigate(url.pathname + url.search)
+  navigate(stripBase(url.pathname) + url.search)
 }
 export function RouteLink({ href = '/home', children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <a {...props} href={href} onClick={event => {
+  return <a {...props} href={withBase(href)} onClick={event => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault(); navigate(href)
   }}>{children}</a>

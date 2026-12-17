@@ -40,6 +40,13 @@ cd frontend && npm install && npm run build
 uvicorn app.main:app --app-dir backend --reload
 ```
 
+## Home Assistant add-on
+
+lifnaEnergy also runs inside Home Assistant (including Home Assistant Green) as an
+add-on, in the sidebar and the Home Assistant app, and reads a GivEnergy battery
+locally through GivTCP. Add this repository under Settings → Add-ons → Add-on
+Store → Repositories. See [docs/home-assistant.md](docs/home-assistant.md).
+
 ## Deployment and data
 
 Docker Compose is the supported **fully local** deployment on an always-on local host. It runs the UI, storage, observation scheduler, planning domain, and optional local extension registry. It persists SQLite data in the named `lifna-data` volume. Back up before upgrades and restore only while stopped; see [local operations](docs/OPERATIONS.md). For PostgreSQL, set `DATABASE_URL` to a PostgreSQL URL and run migrations with `alembic upgrade head`; both the app and Alembic read it. To host on Laravel Cloud, see [Hosting on Laravel Cloud](docs/laravel-cloud.md).

@@ -1,0 +1,5 @@
+# Home Assistant add-on repository. In Home Assistant: Settings > Add-ons >
+# Add-on Store > ⋮ > Repositories, then add https://github.com/Lifnaio/lifna-energy
+name: lifnaEnergy add-ons
+url: https://github.com/Lifnaio/lifna-energy
+maintainer: lifnaEnergy

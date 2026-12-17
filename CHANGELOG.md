@@ -4,6 +4,19 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Home Assistant add-on: lifnaEnergy runs inside Home Assistant (Home Assistant
+  Green and other 64-bit installs), in the sidebar and the Home Assistant app
+  through ingress, with its database and key in the add-on's backed-up `/data`.
+  Add this repository as an add-on repository to install it.
+- GivEnergy plugin (`org.lifnaenergy.givenergy`), read-only: solar, grid, home
+  and battery power, battery charge and GivTCP's daily totals, read locally from
+  the GivTCP sensors in Home Assistant or from GivTCP's REST service. Only
+  home-network addresses are accepted.
+- The app works under a path prefix: the server writes Home Assistant's ingress
+  path into the page, and links, navigation and API calls use it.
+
 ### Fixed
 
 - Heat pump cost is priced the same way as the Costs page prices Octopus
