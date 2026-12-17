@@ -5,10 +5,11 @@ import { RouteLink } from './routing'
 
 type Pricing = { reason: string; message: string; rates_through?: string | null }
 type Value = { value: number; observed_at: string; stale: boolean } | null
+type Seasonal = { scop: number | null; electric_kwh: number; heat_kwh: number; since: string; days: number; complete: boolean; modes: { mode: string; scop: number | null; electric_kwh: number; heat_kwh: number }[] }
 type Day = { date: string; electric_kwh: number | null; heat_kwh: number | null; cop: number | null; cost_gbp: number | null; unpriced_kwh: number; modes: { mode: string; electric_kwh: number; heat_kwh: number }[] }
 export type HeatingSummary = { connected: false } | {
   connected: true; zones: { name: string; temperature_c?: number; target_c?: number; observed_at: string; stale: boolean }[]
-  outdoor: Value; flow: Value; hot_water: { temperature: Value; target: Value }; power_w: number | null; days: Day[]; energy_through: string | null; pricing?: Pricing | null
+  outdoor: Value; flow: Value; hot_water: { temperature: Value; target: Value }; power_w: number | null; days: Day[]; energy_through: string | null; pricing?: Pricing | null; seasonal?: Seasonal | null
 }
 type PeriodCosts = { connected: false } | { connected: true; electric_kwh: number; heat_kwh: number; cop: number | null; cost_gbp: number | null; unpriced_kwh: number; average_pence: number | null; modes: { mode: string; electric_kwh: number; heat_kwh: number; cost_gbp: number }[]; energy_through: string; pricing?: Pricing | null }
 
@@ -31,6 +32,20 @@ function useJson<T>(path: string) {
     return () => { active = false }
   }, [path])
   return { data, error }
+}
+
+export function SeasonalCop({ seasonal }: { seasonal: Seasonal }) {
+  const since = new Date(seasonal.since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return <section className="card hp-scop" aria-label="Seasonal efficiency">
+    <h3>Seasonal efficiency (SCOP)</h3>
+    <div className="hp-tiles">
+      <Tile label={seasonal.complete ? 'SCOP, last 12 months' : `SCOP so far (${seasonal.days} ${seasonal.days === 1 ? 'day' : 'days'})`} value={seasonal.scop === null ? '—' : seasonal.scop.toFixed(2)} detail={`${seasonal.heat_kwh.toFixed(0)} kWh of heat from ${seasonal.electric_kwh.toFixed(0)} kWh of electricity`} />
+      {seasonal.modes.filter(mode => mode.mode !== 'Other').map(mode => <Tile key={mode.mode} label={mode.mode} value={mode.scop === null ? '—' : mode.scop.toFixed(2)} detail={`${mode.heat_kwh.toFixed(0)} kWh heat, ${mode.electric_kwh.toFixed(0)} kWh used`} />)}
+    </div>
+    <small>{seasonal.complete
+      ? 'Heat delivered divided by electricity used over the last 12 months.'
+      : `Still building up: this covers ${since} to now, not a full year yet. Until it covers every season it can read lower or higher than the true seasonal figure.`} Heat figures are Vaillant's own estimates.</small>
+  </section>
 }
 
 function Tile({ label, value, detail }: { label: string; value: string; detail?: string }) {
@@ -67,6 +82,7 @@ export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
       {today.modes.length > 0 && <p>{today.modes.map(mode => `${mode.mode}: ${mode.electric_kwh.toFixed(1)} kWh used, ${mode.heat_kwh.toFixed(1)} kWh heat`).join(' · ')}</p>}
       <small>Vaillant reports energy hourly and a few hours behind{data.energy_through ? `; figures run to ${clock(data.energy_through)}` : ''}. Efficiency and heat are Vaillant's own estimates.</small>
     </section>
+    {data.seasonal && <SeasonalCop seasonal={data.seasonal} />}
     <section className="card" aria-label="Heat pump last 7 days">
       <h3>Last 7 days</h3>
       <table className="plugin-readings hp-days"><thead><tr><th scope="col">Day</th><th scope="col">Electricity</th><th scope="col">Heat</th><th scope="col">COP</th><th scope="col">Cost</th></tr></thead>

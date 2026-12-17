@@ -6,6 +6,10 @@ All notable changes are documented here.
 
 ### Added
 
+- Heating page: seasonal efficiency (SCOP), heat delivered divided by electricity
+  used over the last 12 months, split into heating and hot water. Until a full
+  year of readings exists it is labelled as building up.
+- Settings → Integrations → Home Assistant now opens the pairing box.
 - Readings from Home Assistant to the cloud: pair lifnaEnergy in Home Assistant
   with a cloud install using a one-time code. It then sends GivEnergy readings to
   the cloud every minute over HTTPS, with no router ports opened. The cloud's
