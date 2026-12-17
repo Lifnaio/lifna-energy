@@ -23,6 +23,8 @@ All notable changes are documented here.
 
 ### Fixed
 
+- Home Assistant add-on: updates and rebuilds now always build the latest source.
+  The download step was cached, so an update could keep running old code.
 - Heat pump cost is priced the same way as the Costs page prices Octopus
   readings: rates for the household's own import meter only, then any tariff
   price entered in Settings. When hours still can't be priced, the page says

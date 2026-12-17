@@ -3,6 +3,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 import asyncio
+import logging
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.responses import JSONResponse
@@ -195,17 +196,24 @@ def sign_out(response: Response, lifna_session: str | None = Cookie(default=None
 # The Home Assistant Supervisor's ingress proxy. It strips any X-Remote-User-*
 # headers a browser sends and sets its own for the signed-in user.
 HOME_ASSISTANT_INGRESS_PROXY = "172.30.32.2"
+auth_log = logging.getLogger("lifna.auth")
 
 
 def home_assistant_session(request: Request, response: Response) -> dict | None:
-    if not settings.home_assistant_auth or request.client is None or request.client.host != HOME_ASSISTANT_INGRESS_PROXY:
+    if not settings.home_assistant_auth:
         return None
+    client = request.client.host if request.client else None
     user_id = request.headers.get("x-remote-user-id")
+    if client != HOME_ASSISTANT_INGRESS_PROXY:
+        auth_log.warning("Home Assistant sign-in skipped: request came from %s, not the ingress proxy", client)
+        return None
     if not user_id:
+        auth_log.warning("Home Assistant sign-in skipped: the ingress proxy sent no Home Assistant user")
         return None
     groups = {group.strip() for group in request.headers.get("x-remote-user-groups", "").split(",")}
     signed_in = home_assistant_login(user_id, request.headers.get("x-remote-user-name"), "system-admin" in groups)
     if signed_in is None:
+        auth_log.warning("Home Assistant sign-in skipped: this Home Assistant user is not an administrator")
         return None
     account_id, token = signed_in
     set_session_cookie(response, token)

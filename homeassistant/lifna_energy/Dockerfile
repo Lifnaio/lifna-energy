@@ -8,7 +8,11 @@ ARG LIFNA_REF=main
 FROM node:22-bookworm AS source
 ARG LIFNA_REF
 WORKDIR /src
-RUN curl -fsSL "https://codeload.github.com/Lifnaio/lifna-energy/tar.gz/${LIFNA_REF}" | tar xz --strip-components=1
+# ADD fetches the archive on every build and only reuses the cached layers when
+# its content is unchanged, so an update or rebuild always gets the latest
+# source. (A RUN curl line is cached by its text and would keep old code.)
+ADD "https://codeload.github.com/Lifnaio/lifna-energy/tar.gz/${LIFNA_REF}" /tmp/lifna.tar.gz
+RUN tar xzf /tmp/lifna.tar.gz --strip-components=1 && rm /tmp/lifna.tar.gz
 WORKDIR /src/frontend
 RUN npm ci --ignore-scripts && npm run build
 
