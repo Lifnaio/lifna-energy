@@ -45,13 +45,15 @@ class OctopusPricer:
     then any tariff price the household entered in Settings.
     """
 
-    def __init__(self, household_id: int):
+    def __init__(self, household_id: int, direction: str = "import"):
         from .integrations.octopus_platform.discovery import selected_points
         from .integrations.octopus_platform.policy import RateIndex
         from .integrations.octopus_platform.store import Store
         store = Store(household_id)
         self.config = store.get("config", default={}) or {}
-        self.points = [p for p in selected_points(store.get("properties", default=[]) or [], self.config) if not p["is_export"]]
+        self.direction = direction
+        self.points = [p for p in selected_points(store.get("properties", default=[]) or [], self.config)
+                       if p["is_export"] == (direction == "export")]
         self.rows = store.rows("rate")
         self.point = self.points[0] if len(self.points) == 1 else None
         self.rates = RateIndex([r for r in self.rows if not r.get("mpan") or r["mpan"] == self.point["mpan"]]) \
@@ -66,7 +68,7 @@ class OctopusPricer:
         if not tariff:
             return None
         rate = meter_rate(self.rates, tariff, start, end, self.config) if self.rates else None
-        return rate if rate is not None else fallback_rate(self.config, tariff, "import", start, end)
+        return rate if rate is not None else fallback_rate(self.config, tariff, self.direction, start, end)
 
     def explain(self) -> dict:
         """Why some heat pump electricity could not be priced, in words for the page."""
