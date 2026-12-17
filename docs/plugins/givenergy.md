@@ -30,7 +30,7 @@ uses the Supervisor's read-only add-on list (`hassio_api: true`).
 
 ## Readings
 
-Every 5 minutes by default (minimum 1 minute), one device per inverter:
+Every minute, one device per inverter:
 
 | Metric | Meaning |
 | --- | --- |

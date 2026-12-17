@@ -206,7 +206,7 @@ class GivEnergyPlugin(Plugin):
         required_permissions=("network:local",),
         license="Apache-2.0",
         documentation="docs/plugins/givenergy.md",
-        jobs=(PollJob("live", default_seconds=300, minimum_seconds=60),),
+        jobs=(PollJob("live", default_seconds=60, minimum_seconds=60),),
     )
 
     def __init__(self, fetch: Callable[[str, str | None], Any] = _get_json, environ: dict | None = None):

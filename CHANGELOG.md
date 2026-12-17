@@ -6,6 +6,12 @@ All notable changes are documented here.
 
 ### Added
 
+- Home page leads with live GivEnergy readings when they are recent (last 10
+  minutes): grid import and export, solar, battery charge and direction, home use
+  and a flow diagram, with today's totals. The Octopus Home Mini card is one click
+  away, and returns as the main card when GivEnergy is not live. GivTCP is now read
+  every minute.
+
 - Home Assistant add-on 0.1.6: when Home Assistant has no GivTCP sensors, GivEnergy
   reads the GivTCP add-on directly (found automatically, port 6345), and accepts
   any GivTCP device prefix such as `givtcp2`. Installs paired before GivEnergy was
