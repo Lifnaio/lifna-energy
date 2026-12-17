@@ -7,7 +7,8 @@ OS or Supervised installs (64-bit ARM or x86).
 
 ## Install
 
-1. In Home Assistant open **Settings → Add-ons → Add-on Store**.
+1. In Home Assistant open **Settings → Apps** and the store (older versions call
+   these **Add-ons → Add-on Store**).
 2. Open the **⋮** menu, choose **Repositories**, add
    `https://github.com/Lifnaio/lifna-energy` and close the dialog.
 3. Find **lifnaEnergy** in the store and choose **Install**. Home Assistant builds

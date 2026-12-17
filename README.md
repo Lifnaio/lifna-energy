@@ -44,8 +44,8 @@ uvicorn app.main:app --app-dir backend --reload
 
 lifnaEnergy also runs inside Home Assistant (including Home Assistant Green) as an
 add-on, in the sidebar and the Home Assistant app, and reads a GivEnergy battery
-locally through GivTCP. Add this repository under Settings → Add-ons → Add-on
-Store → Repositories. See [docs/home-assistant.md](docs/home-assistant.md).
+locally through GivTCP. Add this repository under Settings → Apps (Add-ons in
+older versions) → store → Repositories. See [docs/home-assistant.md](docs/home-assistant.md).
 
 ## Deployment and data
 
