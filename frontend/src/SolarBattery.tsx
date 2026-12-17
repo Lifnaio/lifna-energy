@@ -144,11 +144,11 @@ export function DayEnergyView({ data, onDay, today }: { data: DayData; onDay: (d
     setActive(best >= 0 ? best : null)
   }
   return <section className="card day-energy" aria-label="Energy through the day">
-    <div className="chart-heading"><div><h3>Energy through the day</h3><p>GivEnergy readings in five-minute steps · London time</p></div>
+    <div className="chart-heading"><div><h3>Energy through the day</h3><p>GivEnergy readings in five-minute steps</p></div>
       <div className="day-nav">
-        <button className="secondary-button" disabled={!!data.first_date && data.date <= data.first_date} onClick={() => onDay(shiftDay(data.date, -1))}>← Previous day</button>
+        <button className="secondary-button step-button" aria-label="Previous day" disabled={!!data.first_date && data.date <= data.first_date} onClick={() => onDay(shiftDay(data.date, -1))}>‹</button>
         <input type="date" aria-label="Day" value={data.date} min={data.first_date ?? undefined} max={today} onChange={e => e.target.value && onDay(e.target.value)} />
-        <button className="secondary-button" disabled={data.date >= today} onClick={() => onDay(shiftDay(data.date, 1))}>Next day →</button>
+        <button className="secondary-button step-button" aria-label="Next day" disabled={data.date >= today} onClick={() => onDay(shiftDay(data.date, 1))}>›</button>
       </div></div>
     <div className="energy-chart-controls">{SERIES.map(s => <label key={s.key}><input type="checkbox" checked={!hidden[s.key]} onChange={e => setHidden({ ...hidden, [s.key]: !e.target.checked })} /><span style={{ background: s.colour }} />{s.label}</label>)}</div>
     {!data.available ? <p>No GivEnergy readings for {new Date(data.date + 'T12:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'long' })}.{data.first_date ? ` Readings start on ${new Date(data.first_date + 'T12:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'long' })}.` : ''}</p> :

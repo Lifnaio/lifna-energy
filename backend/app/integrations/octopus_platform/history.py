@@ -166,5 +166,5 @@ def insights(points, rows, now=None):
         'range_kwh':[str(min(values)),str(max(values))] if available else None,
         'confidence':'baseline_only' if available else 'insufficient_history',
         'method':'Mean of matching weekdays (at least three), otherwise at least seven complete days in the last eight weeks. Range is observed sample min/max, not a statistical confidence interval.',
-        'recommendation':'Use this whole-house baseline to review demand against verified tariff windows. It does not identify heat-pump or EV demand; no automatic control or attributable savings is inferred.' if available else 'Import more recent complete days to establish a demand baseline.',
+        'recommendation':'Use this whole-house baseline to review demand against verified tariff windows. It does not identify heat-pump or EV demand; no automatic control or attributable savings is inferred.' if available else 'A few more complete days of meter readings are needed before tomorrow can be forecast.',
         'limitations':'No weather normalisation or device allocation. Solar and battery operation affect grid import. Observed changes are not savings attributable to lifnaEnergy.'}

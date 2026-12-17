@@ -64,7 +64,7 @@ export function HistoricalCosts(){
   return {kwh:(exporting?summary.export_kwh:summary.import_kwh)??null,gbp:exporting?(summary.export_pricing?summary.export_pricing.income_gbp:hasPrices?summary.export_gbp:null):hasPrices||Number(summary.standing_gbp)>0?(Number(summary.import_gbp||0)+Number(summary.standing_gbp||0)).toFixed(2):null,partial:!rows?.length||rows.some((b:any)=>b.received<b.expected||b.priced<b.received)}
  }
  const exportBars=(rows:any[]=[])=>rows.map(b=>({...b,import_kwh:b.export_kwh,import_gbp:b.export_gbp}))
- return <main className="octopus-costs"><header className="page-header"><h2>Your energy costs</h2><p>Metered import and export · reconstructed costs are estimates, not your bill.</p><button className="refresh-button" disabled={busy||refreshing} onClick={refresh}>{busy||refreshing?'Refreshing…':'Refresh latest data'}</button><p role="status">{message}</p></header>
+ return <main className="octopus-costs"><header className="page-header"><h2>Your energy costs</h2><p>Estimated from your smart meter and Octopus prices. Your bill may differ slightly.</p><button className="refresh-button" disabled={busy||refreshing} onClick={refresh}>{busy||refreshing?'Refreshing…':'Refresh latest data'}</button><p role="status">{message}</p></header>
  <CostPeriodControls/>
  {error&&<p role="alert">{error} <button onClick={load}>Retry</button></p>}{!data&&!error&&<p role="status">Loading stored history…</p>}
  {data&&<><p>Last successful sync: {data.status.last_success?new Date(data.status.last_success).toLocaleString('en-GB'):'Not yet synced'}</p>{!data.status.configured&&<p><RouteLink href="/settings/integrations/octopus">Connect Octopus to retrieve history →</RouteLink></p>}

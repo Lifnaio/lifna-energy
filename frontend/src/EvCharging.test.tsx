@@ -18,7 +18,7 @@ it('retains dates across native EV and Costs navigation without inventing chargi
  const slot=host.querySelector('.ev-timeline button') as HTMLButtonElement
  await act(async()=>slot.click());expect(slot.getAttribute('aria-pressed')).toBe('true')
  expect(host.querySelector('a[href^="/costs"]')?.getAttribute('href')).toBe('/costs?period=month&date=2026-10-15')
- await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='← Previous period')!.click())
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Previous period')!.click())
  expect(location.search).toContain('date=2026-09-15')
  await act(async()=>root.unmount());vi.unstubAllGlobals()
 })
