@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { PluginSettings, formatReading, pluginState, type LoadedPlugin } from './Plugins'
+import { PluginSettings, formatReading, groupReadings, pluginState, readingTime, type LoadedPlugin } from './Plugins'
 
 const base: LoadedPlugin = {
   id: 'org.lifnaenergy.vaillant', name: 'Vaillant', enabled: false, secret_fields: ['username', 'password'], credentials_saved: {},
@@ -16,12 +16,12 @@ function setValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-async function render(server: { plugin: LoadedPlugin | null }) {
+async function render(server: { plugin: LoadedPlugin | null; installed?: boolean }) {
   const calls: { path: string; method: string; body: any }[] = []
   const fetch = vi.fn().mockImplementation(async (path: string, options: any = {}) => {
     const method = options.method ?? 'GET'; const body = options.body ? JSON.parse(options.body) : undefined
     calls.push({ path, method, body })
-    if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: [] }) }
+    if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: [], installed_not_enabled: server.installed ? ['org.lifnaenergy.vaillant'] : [] }) }
     if (path.endsWith('/credentials')) { server.plugin = { ...server.plugin!, credentials_saved: { username: 't', password: 't' } }; return { ok: true, status: 200, json: async () => ({}) } }
     if (path.endsWith('/readings')) return { ok: true, status: 200, json: async () => ({ readings: [{ device_id: 's:zone:0', metric: 'room_temp_c', value: 20.46, observed_at: '2026-12-17T15:00:00+00:00', quality: 'measured' }] }) }
     if (method === 'PUT') { server.plugin = { ...server.plugin!, enabled: body.enabled ?? server.plugin!.enabled, config: body.config ?? server.plugin!.config, job_state: [{ job: 'live', next_run: 0, running: false, failures: 0, last_success: null, last_error: null }] }; return { ok: true, status: 200, json: async () => server.plugin } }
@@ -60,9 +60,16 @@ it('keeps saved credentials when fields are left blank', async () => {
   await act(async () => root.unmount())
 })
 
-it('explains when the plugin is not turned on for the server', async () => {
-  const { host, root } = await render({ plugin: null })
+it('asks the operator to enable an installed plugin', async () => {
+  const { host, root } = await render({ plugin: null, installed: true })
   expect(host.textContent).toContain('ENABLED_PLUGINS')
+  await act(async () => root.unmount())
+})
+
+it('says a planned integration is not available yet rather than asking to enable it', async () => {
+  const { host, root } = await render({ plugin: null })
+  expect(host.textContent).toContain('planned but not available yet')
+  expect(host.textContent).not.toContain('ENABLED_PLUGINS')
   await act(async () => root.unmount())
 })
 
@@ -71,4 +78,17 @@ it('summarises state and formats readings', () => {
   expect(pluginState({ ...base, enabled: true, job_state: [{ job: 'live', next_run: 0, running: false, failures: 2, last_success: 1, last_error: 'quota' }] }).label).toBe('Needs attention')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_power_w', value: 850.4, observed_at: '', quality: '' })).toBe('850 W')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_kwh', value: 0.9, observed_at: '', quality: '' })).toBe('0.90 kWh')
+})
+
+it('groups readings by named device with live values before hourly energy', () => {
+  const at = '2026-12-17T15:00:00+00:00'
+  const groups = groupReadings([
+    { device_id: 'hp:domestic_hot_water', device_name: 'aroTHERM plus, hot water', metric: 'heat_pump_electric_kwh', value: 0, observed_at: at, quality: 'measured' },
+    { device_id: 'hp:heating', device_name: 'aroTHERM plus, heating', metric: 'heat_pump_electric_kwh', value: 0.33, observed_at: at, quality: 'measured' },
+    { device_id: 'sys', device_name: 'Home', metric: 'outdoor_temp_c', value: 7.9, observed_at: at, quality: 'measured' },
+    { device_id: 'hp:heating', device_name: 'aroTHERM plus, heating', metric: 'heat_pump_heat_kwh', value: 1.22, observed_at: at, quality: 'measured' },
+  ])
+  expect(groups.map(group => group.name)).toEqual(['Home', 'aroTHERM plus, hot water', 'aroTHERM plus, heating'])
+  expect(groups[2].readings).toHaveLength(2)
+  expect(readingTime({ device_id: 'hp', metric: 'heat_pump_heat_kwh', value: 1, observed_at: '2026-12-17T15:00:00', quality: '' })).toContain('14:00–15:00')
 })

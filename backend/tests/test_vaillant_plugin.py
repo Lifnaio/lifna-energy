@@ -97,6 +97,7 @@ class VaillantPluginTests(unittest.TestCase):
         self.assertTrue(all(is_valid_metric(r.metric) and r.observed_at.tzinfo for r in result.readings))
         names = {d["id"]: d["name"] for d in ctx.state.get("devices")}
         self.assertEqual(names["sys-1:zone:0"], "Living room")
+        self.assertEqual(ctx.state.get("device_labels")["hp-1"], "aroTHERM plus")
         self.assertEqual(self.apis[0].args, ("owner@example.com", "pw", "vaillant", "unitedkingdom"))
 
     def test_energy_job_converts_wh_to_kwh_and_keeps_modes_apart(self):
@@ -107,6 +108,8 @@ class VaillantPluginTests(unittest.TestCase):
         self.assertEqual(values[("hp-1:domestic_hot_water", "heat_pump_heat_kwh", NOW - timedelta(hours=1))], 3.0)
         self.assertEqual(len(result.readings), 3)  # empty bucket and primary energy skipped
         self.assertEqual(ctx.state.get("energy_cursor"), NOW.isoformat())
+        self.assertEqual(ctx.state.get("device_labels")["hp-1:domestic_hot_water"], "aroTHERM plus, hot water")
+        self.assertEqual(ctx.state.get("device_labels")["hp-1:heating"], "aroTHERM plus, heating")
         self.assertEqual(self.apis[0].ranges[0][0], NOW - timedelta(days=2))
         # The next run only goes back to the cursor minus an overlap.
         asyncio.run(self.plugin.run_job("energy", ctx))

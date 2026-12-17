@@ -31,6 +31,9 @@ class MyInverter(Plugin):
 - Use the shared metric names in `lifna_energy.sdk.STANDARD_METRICS`
   (`battery_soc_pct`, `heat_pump_electric_kwh`, …). Vendor-specific values use
   `x-<plugin>-<metric>`. Readings with other names, or without a timezone, are dropped.
+- To show readable device names in Settings, store a mapping of device id to name
+  under the `device_labels` state key, for example
+  `context.state.put("device_labels", {"inv-1": "Garage inverter"})`.
 - Raise `RateLimited(retry_after_seconds)` when the vendor refuses for quota reasons,
   and `PluginError("message")` for problems the household should see. Never put
   secrets in either message. Other exceptions are logged on the server only.
