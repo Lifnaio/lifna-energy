@@ -27,6 +27,7 @@ from .auth import RegistrationClosed, TooManyAttempts, account_for_session, crea
 from .extensions import ExtensionRegistry
 from .integrations.catalog import bundled_plugin_manifests
 from .plugins.api import router as plugins_router
+from .home_sync import is_home_install, push_loop, router as home_sync_router
 from .plugins.runtime import plugin_registry
 from .plugins.scheduler import plugin_worker
 
@@ -44,6 +45,8 @@ async def lifespan(_app: FastAPI):
     if settings.background_workers:
         tasks = [asyncio.create_task(observation_loop(stop)), asyncio.create_task(octopus_service.worker(stop)),
                  asyncio.create_task(plugin_worker(stop, plugin_registry()))]
+        if is_home_install():
+            tasks.append(asyncio.create_task(push_loop(stop)))
     yield
     stop.set()
     for task in tasks:
@@ -53,6 +56,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="lifnaEnergy", version="0.1.0", description="A comfortable home. Smarter energy.", lifespan=lifespan)
 
 app.include_router(plugins_router)
+app.include_router(home_sync_router)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 

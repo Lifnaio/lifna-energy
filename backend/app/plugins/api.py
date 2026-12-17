@@ -84,6 +84,8 @@ def describe(household_id: int, loaded) -> dict:
         "status": json.loads(install.status) if install else {},
         "credentials_saved": store.secret_fields_saved(household_id, manifest.id),
         "job_state": store.jobs(household_id, manifest.id),
+        # Set when a Home Assistant install copies this plugin's readings here.
+        "home_sync": store.state(household_id, manifest.id).get("home_sync"),
     }
 
 

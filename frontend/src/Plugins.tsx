@@ -10,6 +10,7 @@ export type LoadedPlugin = {
   configuration_schema: { properties?: Record<string, Field>; secret_titles?: Record<string, string> }
   config: Record<string, unknown>; status: { state?: string; message?: string | null; at?: number }
   job_state: Job[]; documentation?: string | null; license?: string | null
+  execution_location?: string; home_sync?: { last_seen?: string | null } | null
 }
 type Reading = { device_id: string; device_name?: string | null; metric: string; value: number | string; observed_at: string; quality: string }
 
@@ -60,9 +61,17 @@ export function groupReadings(readings: Reading[]) {
   return [...groups.values()].sort((a, b) => Number(a.energy) - Number(b.energy))
 }
 
-export function pluginState(plugin: LoadedPlugin | undefined): { connected: boolean; label: string; message: string } {
+export function pluginState(plugin: LoadedPlugin | undefined, now = Date.now()): { connected: boolean; label: string; message: string } {
   if (!plugin) return { connected: false, label: 'Not available', message: 'This plugin is not turned on for this server.' }
-  if (!plugin.enabled) return { connected: false, label: 'Not connected', message: 'Enter your login details to connect.' }
+  const copied = plugin.home_sync?.last_seen
+  if (!plugin.enabled && copied) {
+    const minutes = (now - new Date(copied).getTime()) / 60000
+    const time = new Date(copied).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
+    return minutes > 15
+      ? { connected: false, label: 'Needs attention', message: `No readings from Home Assistant since ${time}. Check that lifnaEnergy is running in Home Assistant.` }
+      : { connected: true, label: 'Connected through Home Assistant', message: `Readings are copied from lifnaEnergy in Home Assistant. Last copy ${time}.` }
+  }
+  if (!plugin.enabled) return { connected: false, label: 'Not connected', message: plugin.secret_fields?.length ? 'Enter your login details to connect.' : 'Choose your settings below, then select Save and connect.' }
   const failing = plugin.job_state.find(job => job.failures > 0)
   if (failing) return { connected: false, label: 'Needs attention', message: failing.last_error || 'The last update failed; it will retry automatically.' }
   if (!plugin.job_state.some(job => job.last_success)) return { connected: false, label: 'Connecting', message: 'Waiting for the first readings. This usually takes under a minute.' }
@@ -101,7 +110,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
       setPlugin(found ?? null)
       if (found) {
         setConfig(current => Object.keys(current).length ? current : defaults(found))
-        if (found.enabled) setReadings((await send(`${base}/readings`, 'GET')).readings)
+        if (found.enabled || found.home_sync) setReadings((await send(`${base}/readings`, 'GET')).readings)
       }
       return found
     } catch (error) {
@@ -129,6 +138,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
   const titles = plugin.configuration_schema.secret_titles ?? {}
   const missing = plugin.secret_fields.filter(field => !plugin.credentials_saved[field] && !secrets[field]?.trim())
   const state = pluginState(plugin)
+  const copied = !plugin.enabled && Boolean(plugin.home_sync?.last_seen)
 
   const connect = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return
@@ -149,6 +159,12 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
 
   return <div className="plugin-settings">
     <p className={state.connected ? 'connection-ok' : 'connection-error'} role="status">{state.label}: {state.message}</p>
+    {copied ? <>
+      <h4>Latest readings</h4>
+      {readings.length ? <ReadingsTable readings={readings} /> : <p>No readings yet.</p>}
+      <small>To stop, choose Unpair under Home Assistant in Settings.</small>
+    </> : <>
+    {plugin.execution_location === 'local_agent' && !plugin.enabled && <p>This integration reads your home network. If this lifnaEnergy runs in the cloud, run lifnaEnergy in Home Assistant too and pair them under <b>Settings → Home Assistant</b>; the readings then appear here.</p>}
     <form className="octopus-form" onSubmit={connect}>
       {plugin.secret_fields.map(field => {
         const secret = /password|key|token|secret/.test(field)
@@ -176,10 +192,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
         <button className="secondary-button" disabled={busy} onClick={() => action(() => send(base, 'PUT', { enabled: false }), 'Paused. Your login is kept; nothing is fetched until you connect again.')}>Pause</button>
       </div>
       <h4>Latest readings</h4>
-      {readings.length ? <table className="plugin-readings">{groupReadings(readings).map(group => <tbody key={group.key}>
-        <tr><th colSpan={3} scope="rowgroup" className="reading-group">{group.name}</th></tr>
-        {group.readings.map(reading => <tr key={reading.device_id + reading.metric}><th scope="row">{metricLabel(reading.metric)}</th><td>{formatReading(reading)}</td><td><small>{readingTime(reading)}</small></td></tr>)}
-      </tbody>)}</table> : <p>No readings yet.</p>}
+      {readings.length ? <ReadingsTable readings={readings} /> : <p>No readings yet.</p>}
       <details><summary>Update schedule</summary>{plugin.job_state.map(job => <p key={job.job}><b>{titleCase(job.job)}</b>: last success {when(job.last_success)}; next {job.running ? 'running now' : when(job.next_run)}{job.last_error ? `; last problem: ${job.last_error}` : ''}</p>)}</details>
     </>}
     {(plugin.enabled || Object.keys(plugin.credentials_saved).length > 0) && <div className="inline-actions">
@@ -187,7 +200,15 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
         ? <><span>Remove the login and all readings from this plugin?</span><button className="secondary-button" disabled={busy} onClick={() => action(async () => { await send(base, 'DELETE'); setConfirmRemove(false); setConfig({}) }, 'Disconnected. The login and readings were removed.')}>Yes, remove</button><button className="text-button" onClick={() => setConfirmRemove(false)}>Cancel</button></>
         : <button className="text-button" onClick={() => setConfirmRemove(true)}>Disconnect and remove data</button>}
     </div>}
+    </>}
   </div>
+}
+
+function ReadingsTable({ readings }: { readings: Reading[] }) {
+  return <table className="plugin-readings">{groupReadings(readings).map(group => <tbody key={group.key}>
+    <tr><th colSpan={3} scope="rowgroup" className="reading-group">{group.name}</th></tr>
+    {group.readings.map(reading => <tr key={reading.device_id + reading.metric}><th scope="row">{metricLabel(reading.metric)}</th><td>{formatReading(reading)}</td><td><small>{readingTime(reading)}</small></td></tr>)}
+  </tbody>)}</table>
 }
 
 function defaults(plugin: LoadedPlugin) {

@@ -6,6 +6,10 @@ All notable changes are documented here.
 
 ### Added
 
+- Readings from Home Assistant to the cloud: pair lifnaEnergy in Home Assistant
+  with a cloud install using a one-time code. It then sends GivEnergy readings to
+  the cloud every minute over HTTPS, with no router ports opened. The cloud's
+  GivEnergy page shows them as connected through Home Assistant.
 - Home Assistant add-on: Home Assistant administrators are signed in
   automatically with their Home Assistant login when they open the panel.
 - `python -m app.reset_password EMAIL` gives an account a new random password
@@ -23,6 +27,7 @@ All notable changes are documented here.
 
 ### Fixed
 
+- Integrations without a login no longer say "Enter your login details to connect".
 - Home Assistant add-on: updates and rebuilds now always build the latest source.
   The download step was cached, so an update could keep running old code.
 - Heat pump cost is priced the same way as the Costs page prices Octopus
