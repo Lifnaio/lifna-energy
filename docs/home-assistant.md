@@ -40,6 +40,25 @@ OS or Supervised installs (64-bit ARM or x86).
 * Plugins enabled in the add-on: Vaillant, Meross and GivEnergy. Octopus and
   Open-Meteo are built in.
 
+## Sending readings to a cloud lifnaEnergy
+
+A cloud lifnaEnergy can't reach your home network, so it can't read GivEnergy
+through GivTCP. lifnaEnergy in Home Assistant can send those readings to it
+instead. It sends them over HTTPS once a minute and nothing is opened on your router.
+
+1. In the cloud app, open **Settings** and choose **Create pairing code** under
+   **Home Assistant**. Copy the cloud address and the code (shown once).
+2. In lifnaEnergy in Home Assistant, open **Settings**, paste both under **Send
+   readings to the cloud** and choose **Connect**.
+3. The cloud app's GivEnergy page then shows **Connected through Home Assistant**
+   with the latest readings, and its dashboards use them.
+
+Only the readings are sent. Logins stay in Home Assistant. The cloud stores the
+code only as a hash and accepts readings only for GivEnergy and only for the
+account that created the code. Creating a new code or choosing **Unpair** stops
+the old code from working. If the cloud can't be reached, readings wait in Home
+Assistant and are sent once it can be reached again (up to 2,000 per minute).
+
 ## Updating
 
 The add-on builds from the `main` branch of this repository (`LIFNA_REF` in

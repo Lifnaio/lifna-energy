@@ -1,0 +1,372 @@
+"""Copy readings from a Home Assistant install of lifnaEnergy to a cloud install.
+
+Some integrations only work on the home network (GivEnergy reads GivTCP
+locally), so a cloud server can never fetch them itself. Instead the copy
+running in Home Assistant sends its new readings out to the cloud over HTTPS
+every minute. Nothing is opened on the home router.
+
+Pairing: in the cloud app the owner creates a pairing code, a random token
+that is stored only as a SHA-256 hash and maps to one household. The Home
+Assistant app saves the code encrypted and sends it as a bearer token. The
+cloud accepts readings only for the integrations in SYNCED_PLUGINS and only
+for that household. Creating a new code or unpairing revokes the old one.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from ipaddress import ip_address
+from secrets import token_urlsafe
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Cookie, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from lifna_energy.sdk import DeviceReading
+
+from .auth import account_for_session
+from .config import get_settings
+from .db import ReadingRecord, SessionLocal, SettingRecord
+from .local_secrets import decrypt, encrypt
+from .plugins.store import PluginStore
+
+log = logging.getLogger("lifna.home_sync")
+
+# Integrations that only a home install can read and the cloud may receive.
+SYNCED_PLUGINS = ("org.lifnaenergy.givenergy",)
+MAX_READINGS = 2000
+PUSH_INTERVAL_SECONDS = 60
+FIRST_PUSH_HISTORY = timedelta(days=2)
+
+TOKEN_KEY = "home-sync-token:"
+HOUSEHOLD_KEY = "home-sync-household:"
+UPLOAD_KEY = "home-sync-upload:"
+
+router = APIRouter(prefix="/api/v1/home-sync", tags=["home-sync"])
+store = PluginStore()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def is_home_install() -> bool:
+    """The Home Assistant add-on sends readings; every other install receives them."""
+    return get_settings().home_assistant_auth
+
+
+def _get(db, key: str) -> dict | None:
+    row = db.get(SettingRecord, key)
+    return json.loads(row.value) if row else None
+
+
+def _put(db, key: str, value: dict) -> None:
+    row = db.get(SettingRecord, key)
+    if row:
+        row.value, row.updated_at = json.dumps(value), _now()
+    else:
+        db.add(SettingRecord(key=key, value=json.dumps(value)))
+
+
+def _delete(db, key: str) -> None:
+    row = db.get(SettingRecord, key)
+    if row:
+        db.delete(row)
+
+
+def _hash(token: str) -> str:
+    return sha256(token.encode()).hexdigest()
+
+
+# Receiving side (cloud) ------------------------------------------------------
+def create_pairing(household_id: int) -> str:
+    token = token_urlsafe(32)
+    with SessionLocal() as db:
+        old = _get(db, f"{HOUSEHOLD_KEY}{household_id}")
+        if old:
+            _delete(db, TOKEN_KEY + old["token_hash"])
+        digest = _hash(token)
+        _put(db, TOKEN_KEY + digest, {"household_id": household_id, "created_at": _now().isoformat(), "last_seen": None})
+        _put(db, f"{HOUSEHOLD_KEY}{household_id}", {"token_hash": digest})
+        db.commit()
+    return token
+
+
+def remove_pairing(household_id: int) -> None:
+    with SessionLocal() as db:
+        old = _get(db, f"{HOUSEHOLD_KEY}{household_id}")
+        if old:
+            _delete(db, TOKEN_KEY + old["token_hash"])
+            _delete(db, f"{HOUSEHOLD_KEY}{household_id}")
+            db.commit()
+
+
+def pairing_status(household_id: int) -> dict:
+    with SessionLocal() as db:
+        link = _get(db, f"{HOUSEHOLD_KEY}{household_id}")
+        record = _get(db, TOKEN_KEY + link["token_hash"]) if link else None
+    if not record:
+        return {"paired": False, "last_seen": None}
+    return {"paired": True, "created_at": record["created_at"], "last_seen": record.get("last_seen")}
+
+
+def household_for_token(authorization: str | None) -> int:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not 20 <= len(token) <= 200:
+        raise HTTPException(status_code=401, detail="Pairing code missing or not valid.")
+    with SessionLocal() as db:
+        record = _get(db, TOKEN_KEY + _hash(token))
+        if not record:
+            raise HTTPException(status_code=401, detail="Pairing code missing or not valid.")
+        record["last_seen"] = _now().isoformat()
+        _put(db, TOKEN_KEY + _hash(token), record)
+        db.commit()
+        return int(record["household_id"])
+
+
+def _parse_time(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    if moment.tzinfo is None or moment > _now() + timedelta(days=1):
+        return None
+    return moment.astimezone(timezone.utc)
+
+
+def receive(household_id: int, batches: list["PluginBatch"]) -> int:
+    if sum(len(batch.readings) for batch in batches) > MAX_READINGS:
+        raise HTTPException(status_code=413, detail=f"Send at most {MAX_READINGS} readings at a time.")
+    saved = 0
+    for batch in batches:
+        if batch.plugin_id not in SYNCED_PLUGINS:
+            raise HTTPException(status_code=400, detail=f"{batch.plugin_id} cannot be copied from Home Assistant.")
+        readings = []
+        for item in batch.readings:
+            observed = _parse_time(item.observed_at)
+            value = item.value
+            if observed is None or isinstance(value, str) and len(value) > 200:
+                continue
+            quality = item.quality if item.quality in ("measured", "estimated", "forecast", "unknown") else "unknown"
+            readings.append(DeviceReading(device_id=item.device_id[:200], metric=item.metric, value=value,
+                                          observed_at=observed, quality=quality))
+        saved += store.save_readings(household_id, batch.plugin_id, readings)
+        state = store.state(household_id, batch.plugin_id)
+        labels = state.get("device_labels") or {}
+        labels.update({str(k)[:200]: str(v)[:200] for k, v in list(batch.device_labels.items())[:50]})
+        state.put("device_labels", labels)
+        state.put("home_sync", {"last_seen": _now().isoformat()})
+    return saved
+
+
+# Sending side (Home Assistant) ----------------------------------------------
+def check_cloud_url(url: str) -> str:
+    url = url.strip().rstrip("/")
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.username or parts.password or parts.query or parts.fragment or not host:
+        raise ValueError("Enter the web address of your cloud lifnaEnergy, for example https://lifna.example.com.")
+    loopback = host == "localhost"
+    try:
+        loopback = loopback or ip_address(host).is_loopback
+    except ValueError:
+        pass
+    if parts.scheme != "https" and not (parts.scheme == "http" and loopback):
+        raise ValueError("The cloud address must start with https://.")
+    return url
+
+
+def _post(url: str, token: str, payload: dict, timeout: float = 20) -> dict:
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST", headers={
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": "lifnaEnergy-home-sync"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            raise ConnectionError("The cloud app did not accept the pairing code. Create a new one there.") from None
+        raise ConnectionError(f"The cloud app answered with HTTP {error.code}.") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise ConnectionError(f"Could not reach the cloud app: {getattr(error, 'reason', error)}.") from None
+
+
+def save_upload(household_id: int, url: str, code: str, post=_post) -> dict:
+    url, code = check_cloud_url(url), code.strip()
+    if not 20 <= len(code) <= 200:
+        raise ValueError("Paste the whole pairing code from the cloud app.")
+    post(url + "/api/v1/home-sync/check", code, {})
+    key_path = get_settings().credentials_key_path
+    with SessionLocal() as db:
+        _put(db, f"{UPLOAD_KEY}{household_id}", {"url": url, "token": encrypt(code, key_path), "since": None,
+                                                 "last_ok": None, "last_error": None})
+        db.commit()
+    return upload_status(household_id)
+
+
+def remove_upload(household_id: int) -> None:
+    with SessionLocal() as db:
+        _delete(db, f"{UPLOAD_KEY}{household_id}")
+        db.commit()
+
+
+def upload_status(household_id: int) -> dict:
+    with SessionLocal() as db:
+        record = _get(db, f"{UPLOAD_KEY}{household_id}")
+    if not record:
+        return {"connected": False}
+    return {"connected": True, "url": record["url"], "last_ok": record.get("last_ok"), "last_error": record.get("last_error")}
+
+
+def push_once(household_id: int, post=_post) -> int:
+    """Send readings newer than the last successful push. Returns how many were sent."""
+    with SessionLocal() as db:
+        record = _get(db, f"{UPLOAD_KEY}{household_id}")
+        if not record:
+            return 0
+        since = datetime.fromisoformat(record["since"]) if record.get("since") else _now() - FIRST_PUSH_HISTORY
+        rows = list(db.scalars(select(ReadingRecord).where(
+            ReadingRecord.household_id == household_id, ReadingRecord.plugin_id.in_(SYNCED_PLUGINS),
+            ReadingRecord.observed_at > since).order_by(ReadingRecord.observed_at).limit(MAX_READINGS)))
+    token = decrypt(record["token"], get_settings().credentials_key_path)
+    error, newest = None, None
+    if token is None:
+        error = "The saved pairing code could not be read. Pair with the cloud app again."
+    elif rows:
+        batches: dict[str, dict] = {}
+        for row in rows:
+            batch = batches.setdefault(row.plugin_id, {"plugin_id": row.plugin_id, "readings": [],
+                                                       "device_labels": store.state(household_id, row.plugin_id).get("device_labels") or {}})
+            at = row.observed_at if row.observed_at.tzinfo else row.observed_at.replace(tzinfo=timezone.utc)
+            batch["readings"].append({"device_id": row.device_id, "metric": row.metric, "observed_at": at.isoformat(),
+                                      "value": row.value if row.value is not None else row.text_value, "quality": row.quality})
+            newest = at
+        try:
+            post(record["url"] + "/api/v1/home-sync/readings", token, {"plugins": list(batches.values())})
+        except ConnectionError as failure:
+            error = str(failure)
+    with SessionLocal() as db:
+        current = _get(db, f"{UPLOAD_KEY}{household_id}")
+        if current is None:  # Unpaired while sending.
+            return 0
+        if error:
+            current["last_error"] = error
+        else:
+            current.update(last_ok=_now().isoformat(), last_error=None)
+            if newest is not None:
+                current["since"] = newest.isoformat()
+        _put(db, f"{UPLOAD_KEY}{household_id}", current)
+        db.commit()
+    if error:
+        log.warning("Copy to the cloud app failed: %s", error)
+        return 0
+    return len(rows)
+
+
+def _households_to_push() -> list[int]:
+    with SessionLocal() as db:
+        keys = db.scalars(select(SettingRecord.key).where(SettingRecord.key.like(f"{UPLOAD_KEY}%")))
+        return [int(key[len(UPLOAD_KEY):]) for key in keys if key[len(UPLOAD_KEY):].isdigit()]
+
+
+async def push_loop(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        for household_id in await asyncio.to_thread(_households_to_push):
+            try:
+                await asyncio.to_thread(push_once, household_id)
+            except Exception:  # Keep the loop alive; the next run retries.
+                log.exception("Copy to the cloud app failed")
+        try:
+            await asyncio.wait_for(stop.wait(), PUSH_INTERVAL_SECONDS)
+        except asyncio.TimeoutError:
+            pass
+
+
+# API ------------------------------------------------------------------------
+class ReadingIn(BaseModel):
+    device_id: str = Field(min_length=1, max_length=200)
+    metric: str = Field(min_length=1, max_length=120)
+    value: float | str
+    observed_at: str = Field(max_length=64)
+    quality: str = "unknown"
+
+
+class PluginBatch(BaseModel):
+    plugin_id: str = Field(max_length=120)
+    device_labels: dict[str, str] = Field(default_factory=dict)
+    readings: list[ReadingIn] = Field(default_factory=list, max_length=MAX_READINGS)
+
+
+class ReadingsIn(BaseModel):
+    plugins: list[PluginBatch] = Field(default_factory=list, max_length=len(SYNCED_PLUGINS))
+
+
+class UploadIn(BaseModel):
+    url: str = Field(max_length=300)
+    code: str = Field(max_length=300)
+
+
+def _account(session: str | None):
+    account = account_for_session(session)
+    if account is None:
+        raise HTTPException(status_code=401, detail="Sign in first.")
+    return account
+
+
+@router.get("")
+def status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = _account(lifna_session)
+    if is_home_install():
+        return {"role": "home", **upload_status(account.id)}
+    return {"role": "cloud", **pairing_status(account.id)}
+
+
+@router.post("/pairing")
+def new_pairing(lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = _account(lifna_session)
+    if is_home_install():
+        raise HTTPException(status_code=400, detail="Create the pairing code in your cloud lifnaEnergy.")
+    return {"code": create_pairing(account.id), **pairing_status(account.id)}
+
+
+@router.delete("/pairing")
+def unpair(lifna_session: str | None = Cookie(default=None)) -> dict:
+    remove_pairing(_account(lifna_session).id)
+    return {"paired": False}
+
+
+@router.put("/upload")
+def connect_upload(body: UploadIn, lifna_session: str | None = Cookie(default=None)) -> dict:
+    account = _account(lifna_session)
+    if not is_home_install():
+        raise HTTPException(status_code=400, detail="Only lifnaEnergy in Home Assistant sends readings to the cloud.")
+    try:
+        save_upload(account.id, body.url, body.code)
+    except (ValueError, ConnectionError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    push_once(account.id)
+    return {"role": "home", **upload_status(account.id)}
+
+
+@router.delete("/upload")
+def disconnect_upload(lifna_session: str | None = Cookie(default=None)) -> dict:
+    remove_upload(_account(lifna_session).id)
+    return {"role": "home", "connected": False}
+
+
+@router.post("/check")
+def check(authorization: str | None = Header(default=None)) -> dict:
+    household_for_token(authorization)
+    return {"ok": True}
+
+
+@router.post("/readings")
+def readings(body: ReadingsIn, authorization: str | None = Header(default=None)) -> dict:
+    household = household_for_token(authorization)
+    return {"saved": receive(household, body.plugins)}

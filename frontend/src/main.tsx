@@ -16,6 +16,7 @@ import {UsageScreen} from './Usage'
 import {ImportBanner} from './ImportBanner'
 import {EnergyForecast} from './EnergyForecast'
 import { PluginSettings, pluginState, type LoadedPlugin } from './Plugins'
+import { HomeSyncPanel } from './HomeSync'
 import { HeatPumpPanel } from './Heating'
 
 type Tab = 'Home' | 'Costs' | 'Heating'
@@ -96,7 +97,7 @@ function AdminScreen() {
  <nav className="settings-tabs" aria-label="Settings sections"><RouteLink href="/settings" aria-current={route.pathname==='/settings'?'page':undefined}>Overview</RouteLink><RouteLink href="/settings/integrations" aria-current={route.pathname.includes('/integrations')?'page':undefined}>Integrations</RouteLink></nav>
  {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
  {slug&&!selected&&!busy&&plugins.length>0?<Card><h3>Integration not found</h3><RouteLink href="/settings/integrations">View available integrations</RouteLink></Card>:<section aria-label="Provider connections">{(selected?[selected]:plugins).map(plugin=><Card key={plugin.id} className="provider-card"><div className="provider-heading"><div><small>{plugin.category}</small><h3>{plugin.name}</h3></div><span className={'connection-status '+(statuses[plugin.id]?.connected?'connected':'')}>{busy?'Checking':statuses[plugin.id]?.connected?'Connected':statuses[plugin.id]?.label||'Not connected'}</span></div>{!(selected&&statuses[plugin.id]?.label)&&<p>{plugin.id==='org.lifnaenergy.octopus-energy'&&!statuses[plugin.id]?.connected?'Enter your Octopus account number and API key below, then save and test the connection.':statuses[plugin.id]?.message||'Choose this provider to view setup requirements.'}</p>}{!selected?<RouteLink className="secondary-button" href={'/settings/integrations/'+pluginSlug(plugin)}>Manage connection →</RouteLink>:<>{plugin.id==='org.lifnaenergy.octopus-energy'?<OctopusSettings/>:plugin.id.includes('.weather.')?<p>Weather uses the location saved during setup.</p>:<PluginSettings pluginId={plugin.id}/>}<details><summary>Technical details and permissions</summary><p>Capabilities: {plugin.capabilities.join(', ')}.</p><p>Permissions: {plugin.required_permissions.join(', ')||'None'}.</p><p>Device control is not authorised by connecting a provider.</p></details></>}</Card>)}</section>}
- {route.pathname==='/settings'&&<><AccountPanel/><Card><h3>Automation safeguards</h3><p>Monitoring only. No equipment commands are sent.</p><details><summary>Advanced installation settings</summary><p>This installation runs locally. Credentials remain encrypted on this server.</p><button onClick={()=>{navigate('/settings/setup')}}>Edit household setup</button></details></Card></>}
+ {route.pathname==='/settings'&&<><AccountPanel/><HomeSyncPanel/><Card><h3>Automation safeguards</h3><p>Monitoring only. No equipment commands are sent.</p><details><summary>Advanced installation settings</summary><p>This installation runs locally. Credentials remain encrypted on this server.</p><button onClick={()=>{navigate('/settings/setup')}}>Edit household setup</button></details></Card></>}
  </main>
 }
 
