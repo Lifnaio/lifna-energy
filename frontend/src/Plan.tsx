@@ -41,6 +41,35 @@ function localInput(iso: string) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
+  return <div className="segmented setting-segmented" role="radiogroup" aria-labelledby={label}>
+    {options.map(([option, text]) => <button key={String(option)} type="button" role="radio" aria-checked={option === value} aria-selected={option === value} onClick={() => onChange(option)}>{text}</button>)}
+  </div>
+}
+
+function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange: (checked: boolean) => void; label: string; hint?: string }) {
+  return <label className="switch-row">
+    <span className="setting-text"><span>{label}</span>{hint && <small>{hint}</small>}</span>
+    <input type="checkbox" role="switch" checked={checked} onChange={e => onChange(e.target.checked)} />
+    <i className="switch" aria-hidden="true" />
+  </label>
+}
+
+function MiniStepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+  const set = (next: number) => onChange(Math.max(min, Math.min(max, +next.toFixed(1))))
+  return <div className="mini-stepper" role="group" aria-label={label}>
+    <button type="button" onClick={() => set(value - 0.5)} disabled={value <= min} aria-label={`Lower ${label.toLowerCase()}`}>−</button>
+    <output aria-live="polite">{value.toFixed(1)}<small>°C</small></output>
+    <button type="button" onClick={() => set(value + 0.5)} disabled={value >= max} aria-label={`Raise ${label.toLowerCase()}`}>+</button>
+  </div>
+}
+
+function UnitField({ label, unit, value, onChange, ...limits }: { label: string; unit: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void }) {
+  return <label className="unit-field"><span>{label}</span>
+    <span className="unit-input"><input type="number" inputMode="decimal" {...limits} value={value} onChange={e => onChange(Number(e.target.value))} /><em>{unit}</em></span>
+  </label>
+}
+
 export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
   const [settings, setSettings] = useState<ComfortSettings | null>(null)
   const [status, setStatus] = useState('')
@@ -61,7 +90,7 @@ export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
       const response = await fetch('/api/v1/comfort/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const result = await response.json()
       if (!response.ok) { setError(typeof result.detail === 'string' ? result.detail : 'Check the values and try again.'); return }
-      setSettings(result); setStatus('Saved. The practice plan below now uses these settings.'); onSaved?.()
+      setSettings(result); setStatus('Saved. The practice plan below now uses these settings.'); onSaved?.(); window.dispatchEvent(new CustomEvent('lifna:comfort-saved', { detail: result }))
     } catch { setError('The server could not be reached. Your changes are kept here; try again.') } finally { setSaving(false) }
   }
   const addEvent = () => {
@@ -80,26 +109,48 @@ export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
         <strong aria-live="polite">{settings.target_c.toFixed(1)}°</strong>
         <button type="button" onClick={() => step(0.5)} aria-label="Raise the target by half a degree">+</button>
       </div>
-      <div className="plan-fields">
-        <label>Comfort band<select value={settings.band_c} onChange={e => edit({ band_c: Number(e.target.value) })}>
-          {[0.3, 0.5, 0.75, 1].map(v => <option key={v} value={v}>± {v}°</option>)}</select></label>
-        <label>Season<select value={settings.season} onChange={e => edit({ season: e.target.value as ComfortSettings['season'] })}>
-          <option value="auto">Automatic, from the weather</option><option value="heating">Heating</option><option value="cooling">Cooling</option><option value="off">Off</option></select></label>
-        <label className="check"><input type="checkbox" checked={settings.cooling_enabled} onChange={e => edit({ cooling_enabled: e.target.checked })} />Cool the house in summer</label>
-        {settings.cooling_enabled && <label>Cooling target<input type="number" min={20} max={28} step={0.5} value={settings.cooling_target_c} onChange={e => edit({ cooling_target_c: Number(e.target.value) })} /></label>}
-        <label className="check"><input type="checkbox" checked={settings.setback_enabled} onChange={e => edit({ setback_enabled: e.target.checked })} />Cooler at night</label>
+      <div className="setting-rows">
+        <div className="setting-row">
+          <div className="setting-text"><span id="band-label">Comfort band</span><small>How far rooms may drift to save money</small></div>
+          <Segmented label="band-label" value={settings.band_c} onChange={band_c => edit({ band_c })}
+            options={[0.3, 0.5, 0.75, 1].map(v => [v, `±${v}°`])} />
+        </div>
+        <div className="setting-row">
+          <div className="setting-text"><span id="season-label">Season</span><small>{settings.season === 'auto' ? 'Picked from the weather forecast' : 'Fixed until you change it'}</small></div>
+          <Segmented label="season-label" value={settings.season} onChange={season => edit({ season })}
+            options={[['auto', 'Auto'], ['heating', 'Heat'], ['cooling', 'Cool'], ['off', 'Off']]} />
+        </div>
+        <div className="setting-row">
+          <Switch checked={settings.cooling_enabled} onChange={cooling_enabled => edit({ cooling_enabled })} label="Cool the house in summer" hint="Uses the heat pump to cool when it is hot" />
+        </div>
+        {settings.cooling_enabled && <div className="setting-row sub">
+          <div className="setting-text"><span>Cooling target</span></div>
+          <MiniStepper label="Cooling target" value={settings.cooling_target_c} min={20} max={28} onChange={cooling_target_c => edit({ cooling_target_c })} />
+        </div>}
+        <div className="setting-row">
+          <Switch checked={settings.setback_enabled} onChange={setback_enabled => edit({ setback_enabled })} label="Cooler at night" hint="A lower target while you sleep" />
+        </div>
         {settings.setback_enabled && <>
-          <label>Night temperature<input type="number" min={12} max={22} step={0.5} value={settings.setback_c} onChange={e => edit({ setback_c: Number(e.target.value) })} /></label>
-          <label>From<input type="time" step={1800} value={settings.setback_start} onChange={e => edit({ setback_start: e.target.value })} /></label>
-          <label>Until<input type="time" step={1800} value={settings.setback_end} onChange={e => edit({ setback_end: e.target.value })} /></label>
+          <div className="setting-row sub">
+            <div className="setting-text"><span>Night temperature</span></div>
+            <MiniStepper label="Night temperature" value={settings.setback_c} min={12} max={22} onChange={setback_c => edit({ setback_c })} />
+          </div>
+          <div className="setting-row sub">
+            <div className="setting-text"><span>Night hours</span></div>
+            <div className="time-range">
+              <input type="time" step={1800} aria-label="Night starts" value={settings.setback_start} onChange={e => edit({ setback_start: e.target.value })} />
+              <span aria-hidden="true">to</span>
+              <input type="time" step={1800} aria-label="Night ends" value={settings.setback_end} onChange={e => edit({ setback_end: e.target.value })} />
+            </div>
+          </div>
         </>}
       </div>
       <details className="plan-more"><summary>Battery and hot water</summary>
-        <div className="plan-fields">
-          <label>Battery size (kWh)<input type="number" min={1} max={60} step={0.1} value={settings.battery_capacity_kwh} onChange={e => edit({ battery_capacity_kwh: Number(e.target.value) })} /></label>
-          <label>Charge rate (kW)<input type="number" min={0.5} max={12} step={0.1} value={settings.battery_max_kw} onChange={e => edit({ battery_max_kw: Number(e.target.value) })} /></label>
-          <label>Always keep (%)<input type="number" min={4} max={100} step={1} value={settings.battery_reserve_pct} onChange={e => edit({ battery_reserve_pct: Number(e.target.value) })} /></label>
-          <label>Hot water per day (kWh)<input type="number" min={0} max={10} step={0.5} value={settings.hot_water_kwh} onChange={e => edit({ hot_water_kwh: Number(e.target.value) })} /></label>
+        <div className="unit-fields">
+          <UnitField label="Battery size" unit="kWh" min={1} max={60} step={0.1} value={settings.battery_capacity_kwh} onChange={battery_capacity_kwh => edit({ battery_capacity_kwh })} />
+          <UnitField label="Charge rate" unit="kW" min={0.5} max={12} step={0.1} value={settings.battery_max_kw} onChange={battery_max_kw => edit({ battery_max_kw })} />
+          <UnitField label="Always keep" unit="%" min={4} max={100} step={1} value={settings.battery_reserve_pct} onChange={battery_reserve_pct => edit({ battery_reserve_pct })} />
+          <UnitField label="Hot water per day" unit="kWh" min={0} max={10} step={0.5} value={settings.hot_water_kwh} onChange={hot_water_kwh => edit({ hot_water_kwh })} />
         </div>
         <small>Used to plan battery charging. A GivEnergy 9.5 kWh battery typically charges at about 3 kW.</small>
       </details>
@@ -113,7 +164,7 @@ export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
       {settings.events.length > 0 && <ul>{settings.events.map((event, index) => <li key={event.start + index}>
         <span>{EVENT_LABEL[event.kind]} · {day(event.start)} {clock(event.start)}–{clock(event.end)}</span>
         <button type="button" className="text-button" onClick={() => removeEvent(index)}>Remove</button></li>)}</ul>}
-      <div className="plan-fields">
+      <div className="plan-fields event-fields">
         <label>Event<select value={eventKind} onChange={e => setEventKind(e.target.value as OctopusEvent['kind'])}>
           <option value="happy_hour">{EVENT_LABEL.happy_hour}</option><option value="saving_session">{EVENT_LABEL.saving_session}</option></select></label>
         <label>Starts<input type="datetime-local" step={1800} value={eventStart} min={localInput(new Date().toISOString())} onChange={e => setEventStart(e.target.value)} /></label>
