@@ -6,6 +6,15 @@ All notable changes are documented here.
 
 ### Added
 
+- Home Assistant paired from its first-run screen now shows the cloud account's
+  dashboard: its server forwards reads to the cloud with the pairing code, and
+  Settings there holds only the pairing, a send on/off switch and the local
+  GivEnergy status. Changes are made in the cloud app.
+- Home page: live solar, battery charge and flow, grid import/export and home use
+  from GivEnergy, with today's totals.
+- Cloud GivEnergy page: choose GivTCP via Home Assistant (recommended) or the
+  GivEnergy cloud API (not available yet); direct GivTCP is under Advanced.
+- Settings → Integrations → Home Assistant shows the pairing status.
 - Home Assistant first run offers **Pair with your cloud account**: paste one code
   from the cloud app (it carries the cloud address) and setup is done, with
   GivEnergy turned on. Full local setup stays available.
@@ -34,6 +43,12 @@ All notable changes are documented here.
 
 ### Fixed
 
+- Weather: Open-Meteo is asked at most every 20 minutes (current) and 3 hours
+  (daily) per location, shared by all pages and households and kept in the
+  database across restarts. After a 429 limit it pauses for an hour and shows
+  the last good forecast (up to 48 hours old).
+- "Last readings received" only counts real readings, not the pairing check.
+- The example extension no longer appears outside demo mode.
 - Integrations without a login no longer say "Enter your login details to connect".
 - Home Assistant add-on: updates and rebuilds now always build the latest source.
   The download step was cached, so an update could keep running old code.

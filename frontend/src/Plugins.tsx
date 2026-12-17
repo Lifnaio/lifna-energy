@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { RouteLink } from './routing'
 
 // Settings for plugins loaded on this server (see /api/v1/plugins). Credentials
 // are write-only: the server reports which fields are saved, never their values.
@@ -91,6 +92,8 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
   const [plugin, setPlugin] = useState<LoadedPlugin | null | undefined>(undefined)
   const [installed, setInstalled] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [cloudInstall, setCloudInstall] = useState(false)
+  useEffect(() => { fetch('/api/v1/home-sync').then(response => response.ok ? response.json() : null).then(status => setCloudInstall(status?.role === 'cloud')).catch(() => undefined) }, [])
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [config, setConfig] = useState<Record<string, unknown>>({})
   const [readings, setReadings] = useState<Reading[]>([])
@@ -164,7 +167,13 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
       {readings.length ? <ReadingsTable readings={readings} /> : <p>No readings yet.</p>}
       <small>To stop, choose Unpair under Home Assistant in Settings.</small>
     </> : <>
-    {plugin.execution_location === 'local_agent' && !plugin.enabled && <p>This integration reads your home network. If this lifnaEnergy runs in the cloud, run lifnaEnergy in Home Assistant too and pair them under <b>Settings → Home Assistant</b>; the readings then appear here.</p>}
+    {pluginId === 'org.lifnaenergy.givenergy' && cloudInstall && !plugin.enabled && <div className="connection-methods">
+      <h4>How to connect GivEnergy</h4>
+      <div className="plugin-option selected"><b>GivTCP via Home Assistant (recommended)</b><small>Run lifnaEnergy in Home Assistant next to GivTCP and pair it with this account. Readings arrive every minute, with no GivEnergy call limits and no router ports opened.</small><RouteLink className="secondary-button" href="/settings/integrations/org-lifnaenergy-home-assistant">Pair with Home Assistant →</RouteLink></div>
+      <div className="plugin-option"><b>GivEnergy cloud API</b><small>Uses an API key from your GivEnergy account and counts against GivEnergy's API call allowance. Not available yet.</small></div>
+    </div>}
+    {plugin.execution_location === 'local_agent' && !plugin.enabled && !(pluginId === 'org.lifnaenergy.givenergy' && cloudInstall) && <p>This integration reads your home network. If this lifnaEnergy runs in the cloud, run lifnaEnergy in Home Assistant too and pair them under <b>Settings → Home Assistant</b>; the readings then appear here.</p>}
+    <details className="direct-connection" open={!(pluginId === 'org.lifnaenergy.givenergy' && cloudInstall) || plugin.enabled}><summary>{pluginId === 'org.lifnaenergy.givenergy' && cloudInstall ? 'Advanced: read GivTCP directly (only when this lifnaEnergy runs on your home network)' : 'Connection settings'}</summary>
     <form className="octopus-form" onSubmit={connect}>
       {plugin.secret_fields.map(field => {
         const secret = /password|key|token|secret/.test(field)
@@ -185,6 +194,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
       <small>{plugin.secret_fields.length > 0 && 'Login details are encrypted on this server and never shown again. '}Connecting only reads data; it never changes your equipment.</small>
       <button className="primary-button" disabled={busy || missing.length > 0}>{busy ? 'Saving…' : plugin.enabled ? 'Save changes' : 'Save and connect'}</button>
     </form>
+    </details>
     {message && <p className={message.ok ? 'connection-ok' : 'connection-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
     {plugin.enabled && <>
       <div className="inline-actions">

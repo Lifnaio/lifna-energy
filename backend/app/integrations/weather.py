@@ -22,7 +22,16 @@ _DAILY_CACHE: dict[tuple, dict[str, Any]] = {}
 # Last good daily forecast per location: (fetched at, result). Served for up to a
 # day when Open-Meteo is briefly unreachable or rate limits a shared server.
 _LAST_GOOD: dict[tuple, tuple[float, dict[str, Any]]] = {}
-LAST_GOOD_FOR = 24 * 3600
+LAST_GOOD_FOR = 48 * 3600
+# Open-Meteo's free tier has a daily request limit per IP address, which a shared
+# hosting IP can hit. Forecasts change slowly, so each location is fetched at most
+# every CURRENT_FOR / DAILY_FOR seconds and shared by every page and household
+# there, and after a 429 nothing is requested for BACKOFF_FOR.
+CURRENT_FOR = 20 * 60
+DAILY_FOR = 3 * 3600
+BACKOFF_FOR = 3600
+_CURRENT: dict[tuple, tuple[float, dict[str, Any]]] = {}
+_BACKOFF: dict[tuple, float] = {}
 HEADERS = {"User-Agent": "lifnaEnergy (+https://github.com/Lifnaio/lifna-energy)", "Accept": "application/json"}
 
 
@@ -30,6 +39,39 @@ def _reason(error: Exception) -> str:
     """Short, location-free reason for the page, e.g. 'HTTP 429' or 'timed out'."""
     text = str(getattr(error, "reason", None) or error) or type(error).__name__
     return re.sub(r"https?://\S+", "", text).strip()[:120] or type(error).__name__
+
+
+def _saved(name: str) -> tuple[float, dict[str, Any]] | None:
+    """A forecast kept in the database, so restarts and deploys don't refetch it."""
+    try:
+        from ..db import SessionLocal, SettingRecord
+        with SessionLocal() as db:
+            row = db.get(SettingRecord, f"weather-cache:{name}")
+            if row:
+                saved = json.loads(row.value)
+                return float(saved["at"]), saved["result"]
+    except Exception:  # The cache is an optimisation; never fail a page over it.
+        return None
+    return None
+
+
+def _save(name: str, at: float, result: dict[str, Any]) -> None:
+    try:
+        from ..db import SessionLocal, SettingRecord
+        with SessionLocal() as db:
+            row = db.get(SettingRecord, f"weather-cache:{name}")
+            value = json.dumps({"at": at, "result": result})
+            if row:
+                row.value = value
+            else:
+                db.add(SettingRecord(key=f"weather-cache:{name}", value=value))
+            db.commit()
+    except Exception:
+        pass
+
+
+def _rate_limited(error: Exception) -> bool:
+    return str(error).startswith("HTTP 429")
 
 
 def _get_json(url: str, timeout: float = 15, attempts: int = 2) -> dict[str, Any]:
@@ -73,16 +115,34 @@ class WeatherIntegration:
             return {"provider": self.name, "connected": False, "state": "not_configured", "message": "Add WEATHER_LATITUDE and WEATHER_LONGITUDE to private server configuration."}
         if not -90 <= self.latitude <= 90 or not -180 <= self.longitude <= 180:
             return {"provider": self.name, "connected": False, "state": "invalid_configuration", "message": "Weather coordinates are outside valid bounds."}
+        place = (round(self.latitude, 3), round(self.longitude, 3))
+        name = f"current:{place[0]},{place[1]}"
+        cached = _CURRENT.get(place) or _saved(name)
+        if cached and time.time() - cached[0] < CURRENT_FOR:
+            _CURRENT[place] = cached
+            return cached[1]
+        if time.time() < _BACKOFF.get(place, 0):
+            return self._stale_current(cached, "rate limited")
         query = urlencode({"latitude": self.latitude, "longitude": self.longitude, "current": "temperature_2m,relative_humidity_2m,weather_code", "hourly": "temperature_2m,relative_humidity_2m,cloud_cover,precipitation_probability,precipitation,wind_speed_10m,shortwave_radiation", "daily": "temperature_2m_max,temperature_2m_min", "forecast_days": 2, "timezone": self.timezone_name})
         try:
-            with urlopen(f"{self.endpoint}?{query}", timeout=8) as response:  # noqa: S310 -- fixed HTTPS endpoint
-                payload = json.load(response)
-            current = payload.get("current", {})
-            daily = payload.get("daily", {})
-            hourly = payload.get("hourly", {})
-            return {"provider": self.name, "connected": True, "state": "connected", "updated_at": datetime.now(timezone.utc).isoformat(), "temperature_c": current.get("temperature_2m"), "humidity_percent": current.get("relative_humidity_2m"), "weather_code": current.get("weather_code"), "observed": False, "provenance": self.name, "hourly": {key: hourly.get(key, [])[:24] for key in ("time", "temperature_2m", "relative_humidity_2m", "cloud_cover", "precipitation_probability", "precipitation", "wind_speed_10m", "shortwave_radiation")}, "tomorrow_high_c": (daily.get("temperature_2m_max") or [None, None])[1], "tomorrow_low_c": (daily.get("temperature_2m_min") or [None, None])[1]}
-        except (OSError, ValueError, json.JSONDecodeError):
-            return {"provider": self.name, "connected": False, "state": "unavailable", "message": "Weather forecast could not be reached. Existing plans remain observation-only."}
+            payload = _get_json(f"{self.endpoint}?{query}", timeout=8, attempts=1)
+        except (OSError, ValueError) as error:
+            logger.warning("Open-Meteo current weather failed: %s", error)
+            if _rate_limited(error):
+                _BACKOFF[place] = time.time() + BACKOFF_FOR
+            return self._stale_current(cached, _reason(error))
+        current = payload.get("current", {})
+        daily = payload.get("daily", {})
+        hourly = payload.get("hourly", {})
+        result = {"provider": self.name, "connected": True, "state": "connected", "updated_at": datetime.now(timezone.utc).isoformat(), "temperature_c": current.get("temperature_2m"), "humidity_percent": current.get("relative_humidity_2m"), "weather_code": current.get("weather_code"), "observed": False, "provenance": self.name, "hourly": {key: hourly.get(key, [])[:24] for key in ("time", "temperature_2m", "relative_humidity_2m", "cloud_cover", "precipitation_probability", "precipitation", "wind_speed_10m", "shortwave_radiation")}, "tomorrow_high_c": (daily.get("temperature_2m_max") or [None, None])[1], "tomorrow_low_c": (daily.get("temperature_2m_min") or [None, None])[1]}
+        _CURRENT[place] = (time.time(), result)
+        _save(name, time.time(), result)
+        return result
+
+    def _stale_current(self, cached, reason: str) -> dict[str, Any]:
+        if cached and time.time() - cached[0] < LAST_GOOD_FOR:
+            return {**cached[1], "stale": True}
+        return {"provider": self.name, "connected": False, "state": "unavailable", "message": f"Weather forecast could not be reached ({reason}). Existing plans remain observation-only."}
 
     def daily_forecast(self, past_days: int = 60, forecast_days: int = 7) -> dict[str, Any]:
         """Daily temperature, solar radiation and sunshine for recent days and the coming week.
@@ -93,16 +153,28 @@ class WeatherIntegration:
         """
         if not self.configured:
             return {"available": False, "message": "Set your location in setup to use the weather forecast."}
-        key = (round(self.latitude, 3), round(self.longitude, 3), past_days, forecast_days, datetime.now(timezone.utc).strftime("%Y%m%d%H"))
+        bucket = int(time.time() // DAILY_FOR)
+        key = (round(self.latitude, 3), round(self.longitude, 3), past_days, forecast_days, bucket)
         if key in _DAILY_CACHE:
             return _DAILY_CACHE[key]
         query = urlencode({"latitude": self.latitude, "longitude": self.longitude, "daily": "temperature_2m_mean,temperature_2m_min,temperature_2m_max,shortwave_radiation_sum,sunshine_duration,cloud_cover_mean", "past_days": max(0, min(92, past_days)), "forecast_days": max(1, min(16, forecast_days)), "timezone": self.timezone_name})
         place = key[:4]
+        name = "daily:" + ",".join(str(part) for part in place)
+        saved = _LAST_GOOD.get(place) or _saved(name)
+        if saved and time.time() - saved[0] < DAILY_FOR and saved[1].get("available"):
+            _DAILY_CACHE[key] = saved[1]
+            _LAST_GOOD[place] = saved
+            return saved[1]
+        if time.time() < _BACKOFF.get(place[:2], 0):
+            if saved and time.time() - saved[0] < LAST_GOOD_FOR:
+                return {**saved[1], "stale": True}
+            return {"available": False, "message": "The weather service's daily limit was reached. lifnaEnergy will try again within the hour."}
         try:
             daily = _get_json(f"{self.endpoint}?{query}").get("daily", {})
         except (OSError, ValueError) as error:
             logger.warning("Open-Meteo daily forecast failed: %s", error)
-            saved = _LAST_GOOD.get(place)
+            if _rate_limited(error):
+                _BACKOFF[place[:2]] = time.time() + BACKOFF_FOR
             if saved and time.time() - saved[0] < LAST_GOOD_FOR:
                 return {**saved[1], "stale": True}
             return {"available": False, "message": f"The weather forecast could not be reached ({_reason(error)}). Try again shortly."}
@@ -119,6 +191,7 @@ class WeatherIntegration:
         _DAILY_CACHE[key] = result
         if days:
             _LAST_GOOD[place] = (time.time(), result)
+            _save(name, time.time(), result)
         return result
 
     def resolve_location(self, query_text: str) -> list[dict[str, Any]]:

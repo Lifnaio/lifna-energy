@@ -28,6 +28,7 @@ from .extensions import ExtensionRegistry
 from .integrations.catalog import bundled_plugin_manifests
 from .plugins.api import router as plugins_router
 from .home_sync import is_home_install, push_loop, router as home_sync_router
+from . import home_sync
 from .plugins.runtime import plugin_registry
 from .plugins.scheduler import plugin_worker
 
@@ -59,6 +60,40 @@ app.include_router(plugins_router)
 app.include_router(home_sync_router)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def paired_home_assistant(request: Request, call_next):
+    """Connect a Home Assistant app paired from its first-run screen with the cloud account.
+
+    In Home Assistant: answer API reads by fetching them from the cloud with the
+    pairing code, and refuse changes, which belong in the cloud app.
+    In the cloud: a read that carries a valid pairing code is treated as signed
+    in to the paired account.
+    """
+    path = request.url.path
+    if not path.startswith("/api/v1/") or path.startswith(home_sync.LOCAL_PATHS):
+        return await call_next(request)
+    readonly = request.method == "GET" or (request.method == "POST" and path in home_sync.VIEW_WRITES)
+    if is_home_install():
+        account = await asyncio.to_thread(account_for_session, request.cookies.get("lifna_session"))
+        view = await asyncio.to_thread(home_sync.cloud_view, account.id) if account else None
+        if view is None:
+            return await call_next(request)
+        if not readonly:
+            return JSONResponse(status_code=403, content={"detail": "Change this in your cloud lifnaEnergy. This Home Assistant app shows your cloud account."})
+        status, body, content_type = await asyncio.to_thread(
+            home_sync.forward, view[0], view[1], request.method, path, request.url.query)
+        if status == 401:  # Not this app's sign-in: the pairing code stopped working.
+            status, body = 502, json.dumps({"detail": "Your cloud lifnaEnergy no longer accepts this pairing. Pair again in Settings."}).encode()
+        return Response(content=body, status_code=status, media_type=content_type.split(";")[0])
+    authorization = request.headers.get("authorization", "")
+    if readonly and authorization.lower().startswith("bearer ") and "lifna_session" not in request.cookies:
+        raw = await asyncio.to_thread(home_sync.view_session, authorization)
+        if raw:
+            headers = [(k, v) for k, v in request.scope["headers"] if k != b"cookie"]
+            request.scope["headers"] = [*headers, (b"cookie", f"lifna_session={raw}".encode())]
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -342,7 +377,9 @@ async def integrations(lifna_session: str | None = Cookie(default=None)) -> list
 @app.get("/api/v1/extensions")
 def extensions() -> list[dict]:
     """Declarative inventory only; custom code is never executed by this API."""
-    manifests = {manifest.id: manifest for manifest in [*bundled_plugin_manifests(), *extension_registry.manifests()]}
+    manifests = {manifest.id: manifest for manifest in [*bundled_plugin_manifests(), *extension_registry.manifests()]
+                 # The example extension in this repository is for local development only.
+                 if settings.demo_mode or not manifest.id.startswith("local.example.")}
     def category(manifest_id: str) -> str:
         if ".weather." in manifest_id:
             return "Weather"
@@ -533,6 +570,31 @@ def today_connections(lifna_session: str | None = Cookie(default=None)) -> dict:
         "tariff": {**snapshot["tariff"], "connected": snapshot["tariff"]["unit_rate_pence"] is not None},
     }
 
+
+
+SOLAR_BATTERY_METRICS = ("solar_power_w", "battery_power_w", "battery_soc_pct", "grid_power_w", "home_power_w",
+                         "x-givenergy-solar_today_kwh", "x-givenergy-import_today_kwh", "x-givenergy-export_today_kwh",
+                         "x-givenergy-home_today_kwh", "x-givenergy-battery_charge_today_kwh",
+                         "x-givenergy-battery_discharge_today_kwh")
+
+
+@app.get("/api/v1/solar-battery")
+def solar_battery(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Newest solar, battery and grid readings from any plugin (GivEnergy, locally or copied from Home Assistant)."""
+    from datetime import datetime, timezone
+    from .plugins.api import store as plugin_store
+
+    account = require_account(lifna_session)
+    rows = [row for row in plugin_store.latest_for_household(account.id)
+            if row["metric"] in SOLAR_BATTERY_METRICS and isinstance(row["value"], (int, float))]
+    if not rows:
+        return {"connected": False}
+    newest = max(row["observed_at"] for row in rows)
+    values = {}
+    for row in sorted(rows, key=lambda r: r["observed_at"]):
+        values[row["metric"].removeprefix("x-givenergy-")] = row["value"]
+    return {"connected": True, "observed_at": newest.isoformat(),
+            "stale": (datetime.now(timezone.utc) - newest).total_seconds() > 30 * 60, "values": values}
 
 
 @app.get("/api/v1/weather/location")
