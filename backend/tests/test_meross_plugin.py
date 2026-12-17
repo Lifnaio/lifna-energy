@@ -339,9 +339,9 @@ class MerossPluginTests(unittest.TestCase):
                 asyncio.run(plugin.control(self.request("thermostat.target_temp_c", value), context()))
 
     def test_loads_alongside_an_id_this_server_does_not_have(self):
-        registry = PluginRegistry().load("org.lifnaenergy.vaillant,org.lifnaenergy.givenergy,org.lifnaenergy.meross")
+        registry = PluginRegistry().load("org.lifnaenergy.vaillant,org.example.not-installed,org.lifnaenergy.meross")
         self.assertEqual({p.manifest.id for p in registry.all()}, {"org.lifnaenergy.vaillant", "org.lifnaenergy.meross"})
-        self.assertEqual([(e.entry_point, e.missing) for e in registry.errors], [("org.lifnaenergy.givenergy", True)])
+        self.assertEqual([(e.entry_point, e.missing) for e in registry.errors], [("org.example.not-installed", True)])
 
     def test_builtin_loads_through_registry(self):
         registry = PluginRegistry().load("org.lifnaenergy.meross", entry_points=None)

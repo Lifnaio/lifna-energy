@@ -22,6 +22,11 @@ const METRIC_NAMES: Record<string, string> = {
   'x-vaillant-environment_kwh': 'Heat taken from outside air',
   'x-meross-mode': 'Mode', 'x-meross-heating': 'Heating now', 'x-meross-window_open': 'Window open',
   'x-meross-online': 'Online', plug_on: 'Switched on',
+  solar_power_w: 'Solar power', home_power_w: 'Home use', battery_soc_pct: 'Battery charge',
+  grid_power_w: 'Grid power (+ import, − export)', battery_power_w: 'Battery power (+ discharging, − charging)',
+  'x-givenergy-solar_today_kwh': 'Solar today', 'x-givenergy-import_today_kwh': 'Imported today',
+  'x-givenergy-export_today_kwh': 'Exported today', 'x-givenergy-home_today_kwh': 'Home use today',
+  'x-givenergy-battery_charge_today_kwh': 'Battery charged today', 'x-givenergy-battery_discharge_today_kwh': 'Battery discharged today',
 }
 // Metrics stored as 1/0 (or True/False text) that read better as Yes/No.
 const YES_NO = new Set(['plug_on', 'x-meross-heating', 'x-meross-window_open', 'x-meross-online'])
@@ -161,7 +166,7 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
               onChange={event => setConfig(values => ({ ...values, [key]: field.type === 'integer' ? parseInt(event.target.value, 10) : field.type === 'number' ? parseFloat(event.target.value) : event.target.value }))} />}
         {field.description && <small>{field.description}</small>}
       </label>)}
-      <small>Login details are encrypted on this server and never shown again. Connecting only reads data; it never changes your equipment.</small>
+      <small>{plugin.secret_fields.length > 0 && 'Login details are encrypted on this server and never shown again. '}Connecting only reads data; it never changes your equipment.</small>
       <button className="primary-button" disabled={busy || missing.length > 0}>{busy ? 'Saving…' : plugin.enabled ? 'Save changes' : 'Save and connect'}</button>
     </form>
     {message && <p className={message.ok ? 'connection-ok' : 'connection-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}

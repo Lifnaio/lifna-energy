@@ -1,9 +1,10 @@
 from pathlib import Path
 import json
+import re
 from contextlib import asynccontextmanager
 import asyncio
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
@@ -521,11 +522,26 @@ class RevalidatedStaticFiles(StaticFiles):
         return response
 
 
-def client_route(client_path: str) -> FileResponse:
+# Home Assistant's ingress proxy serves the app under /api/hassio_ingress/<token>
+# and names that prefix in this header. Only that exact shape is accepted, since
+# the value is written into the page.
+INGRESS_PATH = re.compile(r"^/api/hassio_ingress/[A-Za-z0-9_-]{1,200}$")
+
+
+def index_page(request: Request) -> HTMLResponse:
+    """The app page with a <base> for its path prefix (empty unless behind Home Assistant ingress)."""
+    prefix = request.headers.get("x-ingress-path", "")
+    prefix = prefix if INGRESS_PATH.match(prefix) else ""
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    head = f'<base href="{prefix}/" />' + (f'<script>window.__LIFNA_BASE__="{prefix}"</script>' if prefix else "")
+    return HTMLResponse(html.replace("<head>", "<head>" + head, 1), headers={"Cache-Control": "no-cache"})
+
+
+def client_route(client_path: str, request: Request) -> HTMLResponse:
     """SPA fallback, excluding API namespaces and missing file requests."""
     if client_path.split('/')[0] in {"api", "assets", "ui", "brand"} or '.' in client_path:
         raise HTTPException(status_code=404, detail="Not found")
-    return FileResponse(static_dir / "index.html", headers={"Cache-Control": "no-cache"})
+    return index_page(request)
 
 if static_dir.exists():
     app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
@@ -545,7 +561,7 @@ if static_dir.exists():
         return FileResponse(static_dir / "lifnaEnergy-favicon.ico", media_type="image/x-icon", headers=REVALIDATE)
 
     @app.get("/")
-    def root() -> FileResponse:
-        return FileResponse(static_dir / "index.html", headers=REVALIDATE)
+    def root(request: Request) -> HTMLResponse:
+        return index_page(request)
 
     app.add_api_route("/{client_path:path}", client_route, methods=["GET"], include_in_schema=False)

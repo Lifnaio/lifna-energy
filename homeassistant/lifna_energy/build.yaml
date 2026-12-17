@@ -1,0 +1,3 @@
+# Home Assistant builds this add-on on your device from the Dockerfile here.
+args:
+  LIFNA_REF: main

@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 BUILTIN_PLUGINS = {
     "org.lifnaenergy.vaillant": "lifna_energy.plugins.vaillant:VaillantPlugin",
     "org.lifnaenergy.meross": "lifna_energy.plugins.meross:MerossPlugin",
+    "org.lifnaenergy.givenergy": "lifna_energy.plugins.givenergy:GivEnergyPlugin",
 }
 
 

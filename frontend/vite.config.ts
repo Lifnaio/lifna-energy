@@ -21,5 +21,6 @@ export default defineConfig({
     },
   }],
   server: { proxy: { '/api': 'http://localhost:8000' } },
+  base: './',
   build: { outDir: '../backend/static', emptyOutDir: true },
 })
