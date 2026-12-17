@@ -8,9 +8,14 @@ export DATABASE_URL="sqlite:////data/lifna_energy.db"
 export CREDENTIALS_KEY_PATH="/data/credentials.key"
 export ENABLED_PLUGINS="${ENABLED_PLUGINS:-org.lifnaenergy.vaillant,org.lifnaenergy.meross,org.lifnaenergy.givenergy}"
 export BACKGROUND_WORKERS=true
+# Sign in Home Assistant administrators automatically when they open lifnaEnergy
+# from the sidebar. Only requests from the ingress proxy are trusted for this.
+export HOME_ASSISTANT_AUTH=true
 LEVEL="$(python -c "import json;print(json.load(open('/data/options.json')).get('log_level','info'))" 2>/dev/null || echo info)"
 cd /app
 alembic upgrade head
-# Only Home Assistant's ingress proxy (172.30.32.2) reaches this port.
+# Home Assistant's ingress proxy (172.30.32.2) reaches this port. Proxy headers
+# stay off so the server sees the proxy's own address, which is what
+# automatic sign-in checks before trusting the Home Assistant user headers.
 exec uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --log-level "$LEVEL" \
-  --proxy-headers --forwarded-allow-ips 172.30.32.2
+  --no-proxy-headers

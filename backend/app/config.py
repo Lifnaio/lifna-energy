@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # until the first account exists, so a public deployment is not open to
     # anyone who finds it. Set true to let more households sign up.
     allow_registration: bool | None = None
+    # Inside the Home Assistant add-on only: sign in Home Assistant
+    # administrators automatically from the user headers that the Supervisor's
+    # ingress proxy adds. Never enable this anywhere else.
+    home_assistant_auth: bool = False
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

@@ -22,7 +22,7 @@ from .integrations.octopus import OctopusIntegration
 from .local_secrets import decrypt, encrypt
 from .db import Base, engine, SessionLocal, SettingRecord
 from .scheduler import observation_loop
-from .auth import RegistrationClosed, TooManyAttempts, account_for_session, create_account, login, revoke_session
+from .auth import RegistrationClosed, TooManyAttempts, account_for_session, create_account, home_assistant_login, login, revoke_session
 from .extensions import ExtensionRegistry
 from .integrations.catalog import bundled_plugin_manifests
 from .plugins.api import router as plugins_router
@@ -192,10 +192,34 @@ def sign_out(response: Response, lifna_session: str | None = Cookie(default=None
     return {"ok": True}
 
 
+# The Home Assistant Supervisor's ingress proxy. It strips any X-Remote-User-*
+# headers a browser sends and sets its own for the signed-in user.
+HOME_ASSISTANT_INGRESS_PROXY = "172.30.32.2"
+
+
+def home_assistant_session(request: Request, response: Response) -> dict | None:
+    if not settings.home_assistant_auth or request.client is None or request.client.host != HOME_ASSISTANT_INGRESS_PROXY:
+        return None
+    user_id = request.headers.get("x-remote-user-id")
+    if not user_id:
+        return None
+    groups = {group.strip() for group in request.headers.get("x-remote-user-groups", "").split(",")}
+    signed_in = home_assistant_login(user_id, request.headers.get("x-remote-user-name"), "system-admin" in groups)
+    if signed_in is None:
+        return None
+    account_id, token = signed_in
+    set_session_cookie(response, token)
+    account = account_for_session(token)
+    return {"id": account_id, "email": account.email if account else "", "home_assistant": True}
+
+
 @app.get("/api/v1/auth/me")
-def current_account(lifna_session: str | None = Cookie(default=None)) -> dict:
+def current_account(request: Request, response: Response, lifna_session: str | None = Cookie(default=None)) -> dict:
     account = account_for_session(lifna_session)
     if account is None:
+        signed_in = home_assistant_session(request, response)
+        if signed_in is not None:
+            return signed_in
         raise HTTPException(status_code=401, detail="Sign in to access Admin.")
     return {"id": account.id, "email": account.email}
 
