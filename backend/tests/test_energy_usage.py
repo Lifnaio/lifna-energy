@@ -117,6 +117,31 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(result['sessions'], [{'start': '2026-12-12T00:00:00+00:00', 'end': '2026-12-12T01:30:00+00:00', 'kwh': '10.2', 'cost_gbp': '0.71'}])
         self.assertIsNone(ev_period(POINTS, [], RATES, {}, start, end))
 
+    def test_net_per_day_subtracts_export_income(self):
+        rows = day_of_readings()
+        start = instant('2026-12-12T00:00Z')
+        rows += [reading('fictional-export', (start + timedelta(minutes=30 * i)).isoformat(), Decimal('1')) for i in range(20, 30)]
+        day = usage(POINTS, rows, RATES, {}, 'day', '2026-12-12', now=NOW)
+        imported = Decimal(day['energy_gbp'])
+        self.assertEqual(day['export_gbp'], '1.50')
+        self.assertEqual(day['net_daily'][0]['net_gbp'], str((imported + Decimal('0.50') - Decimal('1.50')).quantize(Decimal('.01'))))
+        self.assertEqual(day['net_per_day_gbp'], day['net_gbp'])
+        week = usage(POINTS, rows, RATES, {}, 'week', '2026-12-12', now=NOW)
+        bar = next(b for b in week['buckets'] if b['key'] == '2026-12-12')
+        self.assertEqual(bar['export_gbp'], '1.50')
+        self.assertEqual(bar['net_gbp'], day['net_daily'][0]['net_gbp'])
+        self.assertEqual(week['net_days'], 1)
+
+    def test_net_waits_for_export_readings_or_ignores_missing_meter(self):
+        rows = day_of_readings()
+        waiting = usage(POINTS, rows, RATES, {}, 'day', '2026-12-12', now=NOW)
+        self.assertIsNone(waiting['net_daily'][0]['net_gbp'])
+        self.assertTrue(waiting['net_daily'][0]['awaiting_export'])
+        self.assertIsNone(waiting['net_per_day_gbp'])
+        no_export = usage(POINTS[:1], rows, RATES, {}, 'day', '2026-12-12', now=NOW)
+        self.assertEqual(no_export['export_gbp'], '0.00')
+        self.assertEqual(no_export['net_gbp'], no_export['total_gbp'])
+
     def test_future_date_rejected(self):
         with self.assertRaises(ValueError):
             usage(POINTS, [], RATES, {}, 'day', '2026-12-20', now=NOW)

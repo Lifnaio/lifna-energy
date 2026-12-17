@@ -44,3 +44,20 @@ it('shows Octopus-style totals, peak/off-peak, EV split and the forecasts',async
  expect(location.search).toContain('date=2026-12-11')
  await act(async()=>root.unmount());vi.unstubAllGlobals()
 })
+
+it('shows net cost per day after export income',async()=>{
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+ navigate('/usage?period=week&date=2026-12-12')
+ const week={...day,period:'week',granularity:'day',buckets:[{key:'2026-12-11',label:'Fri 11 Dec',kwh:'10',bands:{peak:{kwh:'10',gbp:'3.00'}},net_gbp:'2.70',export_gbp:'0.80',standing_gbp:'0.50'},{key:'2026-12-12',label:'Sat 12 Dec',kwh:'8',bands:{peak:{kwh:'8',gbp:'2.40'}},net_gbp:null,export_gbp:null,standing_gbp:'0.50'}],
+  export_meter:true,export_gbp:null,net_gbp:null,net_per_day_gbp:'2.70',net_days:1,
+  net_daily:[{date:'2026-12-11',import_gbp:'3.00',standing_gbp:'0.50',export_gbp:'0.80',net_gbp:'2.70',awaiting_export:false},{date:'2026-12-12',import_gbp:null,standing_gbp:null,export_gbp:null,net_gbp:null,awaiting_export:true}]}
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>({ok:true,json:async()=>path.includes('forecast')?forecast:week})))
+ const host=document.createElement('div'),root=createRoot(host)
+ await act(async()=>root.render(<UsageScreen/>))
+ expect(host.textContent).toContain('Net cost after export')
+ expect(host.textContent).toContain('£2.70 per day (average of 1 complete days)')
+ const rows=[...host.querySelectorAll('.usage-table tbody tr')].map(r=>r.textContent)
+ expect(rows[0]).toBe('Fri 11 Dec£3.00£0.50−£0.80£2.70')
+ expect(rows[1]).toContain('Awaiting')
+ await act(async()=>root.unmount());vi.unstubAllGlobals()
+})
