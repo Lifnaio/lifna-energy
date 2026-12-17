@@ -16,7 +16,10 @@ class WeatherIntegrationTests(unittest.TestCase):
 class DailyForecastFailureTests(unittest.TestCase):
     def setUp(self):
         from app.integrations import weather
-        weather._DAILY_CACHE.clear(); weather._LAST_GOOD.clear()
+        weather._DAILY_CACHE.clear(); weather._LAST_GOOD.clear(); weather._BACKOFF.clear(); weather._CURRENT.clear()
+        from unittest import mock
+        self.no_db = mock.patch.object(weather, "_saved", return_value=None); self.no_db.start(); self.addCleanup(self.no_db.stop)
+        mock.patch.object(weather, "_save").start(); self.addCleanup(mock.patch.stopall)
 
     def test_rate_limit_is_retried_then_explained(self):
         import io
@@ -42,8 +45,37 @@ class DailyForecastFailureTests(unittest.TestCase):
             first = WeatherIntegration(51.5, -0.1, "Europe/London").daily_forecast()
         self.assertTrue(first["available"])
         weather._DAILY_CACHE.clear()
+        # A forecast younger than DAILY_FOR is reused without a request; age it past that.
+        for place, (at, result) in list(weather._LAST_GOOD.items()):
+            weather._LAST_GOOD[place] = (at - weather.DAILY_FOR - 60, result)
         with mock.patch("app.integrations.weather.urlopen", side_effect=OSError("timed out")), mock.patch("app.integrations.weather.time.sleep"):
             again = WeatherIntegration(51.5, -0.1, "Europe/London").daily_forecast()
         self.assertTrue(again["available"])
         self.assertTrue(again["stale"])
         self.assertEqual(again["days"], first["days"])
+
+    def test_after_a_rate_limit_nothing_is_requested_for_a_while(self):
+        import io
+        from unittest import mock
+        from urllib.error import HTTPError
+        def error(*args, **kwargs):
+            raise HTTPError("https://api.open-meteo.com/v1/forecast", 429, "Too Many Requests", {}, io.BytesIO(b'{"reason":"Daily API request limit exceeded"}'))
+        with mock.patch("app.integrations.weather.urlopen", side_effect=error) as opened, mock.patch("app.integrations.weather.time.sleep"):
+            WeatherIntegration(51.5, -0.1, "Europe/London").daily_forecast()
+            WeatherIntegration(51.5, -0.1, "Europe/London").current()
+            calls = opened.call_count
+            later = WeatherIntegration(51.5, -0.1, "Europe/London").daily_forecast()
+            WeatherIntegration(51.5, -0.1, "Europe/London").current()
+        self.assertEqual(opened.call_count, calls)
+        self.assertIn("daily limit", later["message"])
+
+    def test_current_weather_is_shared_for_twenty_minutes(self):
+        import io, json
+        from unittest import mock
+        body = json.dumps({"current": {"temperature_2m": 6.1}, "daily": {}, "hourly": {}}).encode()
+        def response(*args, **kwargs):
+            handle = mock.MagicMock(); handle.__enter__.return_value = io.BytesIO(body); return handle
+        with mock.patch("app.integrations.weather.urlopen", side_effect=response) as opened:
+            for _ in range(5):
+                self.assertEqual(WeatherIntegration(51.5, -0.1, "Europe/London").current()["temperature_c"], 6.1)
+        self.assertEqual(opened.call_count, 1)

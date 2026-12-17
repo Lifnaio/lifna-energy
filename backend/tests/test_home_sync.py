@@ -65,6 +65,8 @@ class HomeSyncTests(unittest.TestCase):
     def test_pair_and_copy_readings(self):
         code = home_sync.create_pairing(7)
         self.assertTrue(home_sync.pairing_status(7)["paired"])
+        home_sync.check(f"Bearer {code}")
+        self.assertIsNone(home_sync.pairing_status(7)["last_seen"])  # A check is not a reading.
 
         self.use(self.home)
         now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -75,6 +77,7 @@ class HomeSyncTests(unittest.TestCase):
         self.assertEqual(home_sync.push_once(1, post=self.cloud_post), 1)  # Vaillant stays at home.
         self.assertEqual(home_sync.push_once(1, post=self.cloud_post), 0)  # Nothing new.
         self.assertIsNone(home_sync.upload_status(1)["last_error"])
+        self.assertIsNotNone(home_sync.upload_status(1)["last_sent"])
 
         self.use(self.cloud)
         rows = home_sync.store.latest_readings(7, GIV)
@@ -140,6 +143,40 @@ class HomeSyncTests(unittest.TestCase):
             home_sync.split_code("lifna1.!!!.abc")
         with self.assertRaises(ValueError):
             home_sync.split_code(token)  # A bare token needs the address.
+
+    def test_pairing_code_reads_the_paired_account_only(self):
+        from app import auth
+        code = home_sync.create_pairing(7)
+        with mock.patch.object(auth, "SessionLocal", self.cloud):
+            raw = home_sync.view_session(f"Bearer {code}")
+            self.assertEqual(auth.account_for_session(raw), None)  # No account row 7 in this test database.
+        self.assertIsNone(home_sync.view_session("Bearer " + "x" * 43))
+        home_sync.remove_pairing(7)
+        home_sync._view_sessions.clear()
+        self.assertIsNone(home_sync.view_session(f"Bearer {code}"))
+
+    def test_only_first_run_pairing_shows_the_cloud_account(self):
+        code = home_sync.create_pairing(7)
+        self.use(self.home)
+        home_sync.save_upload(1, "https://cloud.example.com", code, post=self.cloud_post)
+        self.assertIsNone(home_sync.cloud_view(1))
+        home_sync.save_upload(1, "https://cloud.example.com", code, post=self.cloud_post, view_cloud=True)
+        self.assertEqual(home_sync.cloud_view(1), ("https://cloud.example.com", code))
+
+    def test_paused_sending_keeps_readings_for_later(self):
+        code = home_sync.create_pairing(7)
+        self.use(self.home)
+        home_sync.store.save_readings(1, GIV, [DeviceReading("inverter:SA1", "solar_power_w", 900.0, datetime.now(timezone.utc))])
+        home_sync.save_upload(1, "https://cloud.example.com", code, post=self.cloud_post)
+        with home_sync.SessionLocal() as db:
+            record = home_sync._get(db, "home-sync-upload:1"); record["paused"] = True
+            home_sync._put(db, "home-sync-upload:1", record); db.commit()
+        self.assertEqual(home_sync.push_once(1, post=self.cloud_post), 0)
+        self.assertFalse(home_sync.upload_status(1)["sending"])
+        with home_sync.SessionLocal() as db:
+            record = home_sync._get(db, "home-sync-upload:1"); record["paused"] = False
+            home_sync._put(db, "home-sync-upload:1", record); db.commit()
+        self.assertEqual(home_sync.push_once(1, post=self.cloud_post), 1)
 
     def test_cloud_address_must_be_https(self):
         self.assertEqual(home_sync.check_cloud_url(" https://lifna.example.com/ "), "https://lifna.example.com")

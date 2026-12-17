@@ -54,10 +54,16 @@ instead. It sends them over HTTPS once a minute and nothing is opened on your ro
    Octopus setup, which stay in the cloud app. (On an install that is already set
    up, paste it under **Send readings to the cloud** in Settings.) Choose **Set up
    this copy on its own instead** for a full local setup.
-3. The cloud app's GivEnergy page then shows **Connected through Home Assistant**
+3. Lifna in Home Assistant then shows your cloud account's dashboard. It reads it
+   from the cloud with the pairing code, so changes are made in the cloud app.
+   Its Settings only shows the pairing, a switch to pause sending, and whether
+   GivEnergy is reading GivTCP.
+4. The cloud app's GivEnergy page then shows **Connected through Home Assistant**
    with the latest readings, and its dashboards use them.
 
-Only the readings are sent. Logins stay in Home Assistant. The cloud stores the
+Only the readings are sent. Logins stay in Home Assistant. The pairing code also
+lets the Home Assistant app read (not change) the paired cloud account, so treat
+it like a password. The cloud stores the
 code only as a hash and accepts readings only for GivEnergy and only for the
 account that created the code. Creating a new code or choosing **Unpair** stops
 the old code from working. If the cloud can't be reached, readings wait in Home
