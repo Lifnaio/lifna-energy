@@ -57,11 +57,26 @@ function Tile({ label, value, detail }: { label: string; value: string; detail?:
   return <div className="hp-tile"><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</div>
 }
 
-export function comfortState(inside?: number, target?: number) {
-  if (inside === undefined || target === undefined) return { key: 'unknown', label: 'No target set' }
-  if (inside < target - 0.5) return { key: 'cool', label: `${(target - inside).toFixed(1)}° below target` }
-  if (inside > target + 0.5) return { key: 'warm', label: `${(inside - target).toFixed(1)}° above target` }
-  return { key: 'comfortable', label: 'Comfortable' }
+export function comfortState(inside?: number, target?: number, band = 0.5) {
+  if (inside === undefined || target === undefined) return { key: 'unknown', label: 'No target set', short: 'No target' }
+  if (inside < target - band) return { key: 'cool', label: `${(target - inside).toFixed(1)}° below target`, short: `${(target - inside).toFixed(1)}° cool` }
+  if (inside > target + band) return { key: 'warm', label: `${(inside - target).toFixed(1)}° above target`, short: `${(inside - target).toFixed(1)}° warm` }
+  return { key: 'comfortable', label: 'Comfortable', short: 'Comfortable' }
+}
+
+type ComfortTarget = { target_c: number; band_c: number }
+/** The comfort target the person set on this page; the Vaillant setpoints are kept high on purpose, so they are not the goal. */
+function useComfortTarget() {
+  const [target, setTarget] = useState<ComfortTarget | null>(null)
+  useEffect(() => {
+    let active = true
+    const take = (value: unknown) => { const v = value as Partial<ComfortTarget> | null; if (active && v && typeof v.target_c === 'number') setTarget({ target_c: v.target_c, band_c: typeof v.band_c === 'number' ? v.band_c : 0.5 }) }
+    fetch('/api/v1/comfort/settings').then(response => response.ok ? response.json() : null).then(take).catch(() => undefined)
+    const saved = (event: Event) => take((event as CustomEvent).detail)
+    window.addEventListener('lifna:comfort-saved', saved)
+    return () => { active = false; window.removeEventListener('lifna:comfort-saved', saved) }
+  }, [])
+  return target
 }
 
 /** Arc from 14° to 26° with the inside temperature as the fill and a tick at the target. */
@@ -80,11 +95,11 @@ function ComfortDial({ inside, target, state }: { inside?: number; target?: numb
   </svg>
 }
 
-export function TemperatureChart({ data }: { data: Temperatures }) {
+export function TemperatureChart({ data, comfort }: { data: Temperatures; comfort?: ComfortTarget | null }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
   const points = data.points
-  const values = points.flatMap(p => [p.inside, p.target, p.outdoor]).filter((v): v is number => typeof v === 'number')
+  const values = [...points.flatMap(p => [p.inside, p.target, p.outdoor]), ...(comfort ? [comfort.target_c - comfort.band_c, comfort.target_c + comfort.band_c] : [])].filter((v): v is number => typeof v === 'number')
   if (points.length < 2 || !values.length) return <p className="chart-note">The temperature chart appears once a few readings have arrived.</p>
   const height = width < 500 ? 180 : 220, left = 34, right = 8, top = 10, bottom = 24
   const low = Math.floor(Math.min(...values) / 5) * 5, high = Math.ceil(Math.max(...values) / 5) * 5 || 5
@@ -114,13 +129,14 @@ export function TemperatureChart({ data }: { data: Temperatures }) {
     setHover(best)
   }
   return <div className="temp-chart" ref={ref}>
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Inside, target and outdoor temperature over the last 24 hours"
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Inside, Vaillant setpoint and outdoor temperature over the last 24 hours${comfort ? `, with your ${temp(comfort.target_c)} comfort target shaded` : ''}`}
       onMouseMove={e => pick(e.clientX, e.currentTarget.getBoundingClientRect())} onMouseLeave={() => setHover(null)}
       onTouchStart={e => pick(e.touches[0].clientX, e.currentTarget.getBoundingClientRect())}>
       <defs><linearGradient id="inside-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#7c3aed" stopOpacity=".18" /><stop offset="1" stopColor="#7c3aed" stopOpacity="0" /></linearGradient></defs>
       {ticks.map(t => <g key={t}><line className="grid" x1={left} x2={width - right} y1={y(t)} y2={y(t)} /><text className="tick" x={left - 8} y={y(t) + 4} textAnchor="end">{t}°</text></g>)}
       {hours.map((h, i) => <text key={i} className="tick" x={left + (width - left - right) * i / 4} y={height - 6} textAnchor={i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}>{h.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}</text>)}
       {area && <path d={area} fill="url(#inside-fill)" />}
+      {comfort && <rect className="comfort-band" x={left} width={width - left - right} y={y(comfort.target_c + comfort.band_c)} height={y(comfort.target_c - comfort.band_c) - y(comfort.target_c + comfort.band_c)} rx="3" />}
       <path d={line('outdoor')} className="line-outdoor" />
       <path d={line('target', true)} className="line-target" />
       <path d={inside} className="line-inside" />
@@ -131,10 +147,10 @@ export function TemperatureChart({ data }: { data: Temperatures }) {
     {shown && <div className="usage-tooltip temp-tooltip" role="status" style={{ left: Math.min(Math.max(x(shown.at), 80), width - 80), top: 0 }}>
       <b>{clock(shown.at)}</b>
       {typeof shown.inside === 'number' && <span><i className="swatch sw-inside" />Inside<em>{temp(shown.inside)}</em></span>}
-      {typeof shown.target === 'number' && <span><i className="swatch sw-target" />Target<em>{temp(shown.target)}</em></span>}
+      {typeof shown.target === 'number' && <span><i className="swatch sw-target" />Vaillant setpoint<em>{temp(shown.target)}</em></span>}
       {typeof shown.outdoor === 'number' && <span><i className="swatch sw-outdoor" />Outdoor<em>{temp(shown.outdoor)}</em></span>}
     </div>}
-    <ul className="usage-legend"><li><i className="swatch sw-inside" />Inside</li><li><i className="swatch sw-target" />Target</li><li><i className="swatch sw-outdoor" />Outdoor</li></ul>
+    <ul className="usage-legend"><li><i className="swatch sw-inside" />Inside</li>{comfort && <li><i className="swatch sw-comfort" />Your comfort target</li>}<li><i className="swatch sw-target" />Vaillant setpoint</li><li><i className="swatch sw-outdoor" />Outdoor</li></ul>
   </div>
 }
 
@@ -151,6 +167,7 @@ function WeekBars({ days }: { days: Day[] }) {
 
 export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
   const { data, error } = useJson<HeatingSummary>('/api/v1/heating')
+  const comfort = useComfortTarget()
   if (error) return <section className="card"><p role="alert">{error}</p></section>
   if (!data) return <section className="card"><p role="status">Loading heat pump data…</p></section>
   if (!data.connected) return fallback
@@ -159,8 +176,9 @@ export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
   const rooms = data.zones.filter(zone => typeof zone.temperature_c === 'number')
   const avg = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined
   const inside = avg(rooms.map(zone => zone.temperature_c!))
-  const target = avg(rooms.filter(zone => typeof zone.target_c === 'number').map(zone => zone.target_c!))
-  const state = comfortState(inside, target)
+  const vaillantTarget = avg(rooms.filter(zone => typeof zone.target_c === 'number').map(zone => zone.target_c!))
+  const target = comfort?.target_c ?? vaillantTarget, band = comfort?.band_c ?? 0.5
+  const state = comfortState(inside, target, band)
   const running = data.power_w !== null && data.power_w >= 50
   const week = data.days.filter(day => day.electric_kwh !== null)
   const weekElectric = week.reduce((sum, day) => sum + (day.electric_kwh ?? 0), 0), weekHeat = week.reduce((sum, day) => sum + (day.heat_kwh ?? 0), 0)
@@ -181,14 +199,17 @@ export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
         </div>
       </div>
       {rooms.length > 0 && <ul className="room-list">{rooms.map(zone => {
-        const s = comfortState(zone.temperature_c, zone.target_c)
-        return <li key={zone.name} className={`state-${s.key}`}><b>{zone.name}</b><span className="room-temp">{temp(zone.temperature_c)}</span><small>{zone.target_c !== undefined ? `Target ${temp(zone.target_c)}` : 'No target'}</small></li>
+        const s = comfortState(zone.temperature_c, comfort?.target_c ?? zone.target_c, band)
+        return <li key={zone.name} className={`state-${s.key}`}>
+          <span className="room-head"><b>{zone.name}</b><span className="room-chip"><i aria-hidden="true" />{s.short}</span></span>
+          <span className="room-temp">{temp(zone.temperature_c)}</span>
+          {zone.target_c !== undefined && <small>Vaillant setpoint {temp(zone.target_c)}</small>}</li>
       })}</ul>}
       <small className="hp-foot">{stale ? 'Some values are more than an hour old; Vaillant may be unreachable.' : `From Vaillant, updated every 15 minutes${data.outdoor ? `, last at ${clock(data.outdoor.observed_at)}` : ''}.`} Monitoring only: lifnaEnergy doesn’t change your heating.</small>
     </section>
     {data.temperatures && <section className="card" aria-label="Temperature through the day">
       <h3>Last 24 hours</h3>
-      <TemperatureChart data={data.temperatures} />
+      <TemperatureChart data={data.temperatures} comfort={comfort} />
     </section>}
     <section className="card hp-today" aria-label="Heat pump today">
       <h3>Today</h3>

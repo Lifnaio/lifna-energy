@@ -8,7 +8,7 @@ export type Band = 'peak' | 'off_peak' | 'standard' | 'unpriced'
 type BandTotal = { kwh: string; gbp: string | null; rate_pence?: string | null }
 export type Bucket = {
   key: string; label: string; start?: string; kwh: string | null; gbp?: string | null; rate_pence?: string | null
-  band?: Band | null; bands?: Partial<Record<Band, { kwh: string; gbp: string | null }>>; ev_kwh?: string | null; standing_gbp?: string
+  band?: Band | null; bands?: Partial<Record<Band, { kwh: string; gbp: string | null }>>; ev_kwh?: string | null; standing_gbp?: string; export_gbp?: string | null; net_gbp?: string | null
 }
 export type Usage = {
   period: Period; direction: 'import' | 'export'; date: string; previous_date: string; next_date: string | null
@@ -16,9 +16,12 @@ export type Usage = {
   buckets: Bucket[]; totals: Partial<Record<Band, BandTotal>>; kwh: string | null; energy_gbp: string | null
   standing_gbp: string | null; total_gbp: string | null; complete: boolean; received_intervals: number; expected_intervals: number
   band_basis: { kind: 'clock_window' | 'price'; off_peak_start?: string; off_peak_end?: string; message?: string }
+  export_meter?: boolean; export_gbp?: string | null; net_gbp?: string | null; net_per_day_gbp?: string | null; net_days?: number
+  net_daily?: NetDay[]
   ev?: { kwh: string; gbp: string | null; home_kwh: string; home_gbp: string | null; charger_kw: string; message: string }
 }
 type Scope = 'all' | 'home' | 'ev'
+type NetDay = { date: string; import_gbp: string | null; standing_gbp: string | null; export_gbp: string | null; net_gbp: string | null; awaiting_export: boolean }
 type Unit = 'kwh' | 'gbp'
 
 export const BAND_LABEL: Record<Band, string> = { peak: 'Peak', off_peak: 'Off-peak', standard: 'Standard rate', unpriced: 'No price yet' }
@@ -128,6 +131,7 @@ function UsageChart({ data, scope, unit }: { data: Usage; scope: Scope; unit: Un
       {shown.parts.length ? shown.parts.map(p => <span key={p.band}><i className={`swatch seg-${p.band}`} />{p.band === 'ev' ? 'EV' : BAND_LABEL[p.band]}<em>{exact(p.value)}</em></span>) : <span>No reading yet</span>}
       {shown.parts.length > 1 && <span className="tooltip-total">Total<em>{exact(total(shown.parts))}</em></span>}
       {shown.bucket.rate_pence && <span>Unit rate<em>{Number(shown.bucket.rate_pence).toFixed(2)}p</em></span>}
+      {scope === 'all' && shown.bucket.net_gbp != null && <span className="usage-net">Net after export<em>{money(Number(shown.bucket.net_gbp))}</em></span>}
     </div>}
   </div>
 }
@@ -173,7 +177,20 @@ function Summary({ data, scope }: { data: Usage; scope: Scope }) {
     {scope === 'all' && band(isImport ? 'Off-peak' : 'Night', off)}
     {scope === 'all' && band('Standard rate', standard)}
     {scope === 'all' && isImport && data.standing_gbp && <div><dt>Standing charge</dt><dd>{money(Number(data.standing_gbp))}</dd></div>}
+    {scope === 'all' && isImport && data.export_meter && <div><dt>Export earnings</dt><dd>{data.export_gbp != null ? `−${money(Number(data.export_gbp))}` : 'Awaiting readings'}</dd></div>}
+    {scope === 'all' && isImport && data.net_daily?.length ? <div className="usage-net-total"><dt>Net cost after export</dt><dd>{data.net_gbp != null ? money(Number(data.net_gbp)) : 'Not available yet'}{data.net_per_day_gbp != null && <small>{money(Number(data.net_per_day_gbp))} per day{data.net_days && data.net_days < (data.net_daily?.length ?? 0) ? ` (average of ${data.net_days} complete days)` : ''}</small>}</dd></div> : null}
   </dl>
+}
+
+/** Import + standing charge − export income, one row per day. */
+function NetTable({ data }: { data: Usage }) {
+  const days = data.net_daily ?? []
+  if (data.direction !== 'import' || days.length < 2) return null
+  const cell = (v: string | null, minus = false) => v == null ? '—' : `${minus && Number(v) ? '−' : ''}${money(Number(v))}`
+  const label = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+  return <details className="usage-table" open><summary>Net cost per day (after export)</summary><table><thead><tr><th>Day</th><th>Import</th><th>Standing</th><th>Export</th><th>Net</th></tr></thead><tbody>
+    {days.map(d => <tr key={d.date}><th>{label(d.date)}</th><td>{cell(d.import_gbp)}</td><td>{cell(d.standing_gbp)}</td><td>{d.awaiting_export ? 'Awaiting' : cell(d.export_gbp, true)}</td><td><b>{d.net_gbp != null ? money(Number(d.net_gbp)) : '—'}</b></td></tr>)}
+  </tbody></table></details>
 }
 
 function RateTable({ data }: { data: Usage }) {
@@ -226,6 +243,7 @@ export function UsageScreen() {
           <UsageChart data={data} scope={activeScope} unit={unit} />
           {legend.length > 0 && <ul className="usage-legend">{legend.map(band => <li key={band}><i className={`swatch seg-${band}`} />{legendLabel(band)}</li>)}</ul>}
           {data.granularity === 'half_hour' && <RateStrip data={data} />}
+          {activeScope === 'all' && <NetTable data={data} />}
           <RateTable data={data} />
           <p className="usage-basis">{data.band_basis.kind === 'clock_window' ? `Off-peak is ${data.band_basis.off_peak_start}–${data.band_basis.off_peak_end} (UK time) on your tariff.` : data.band_basis.message}{' '}
             {!data.complete && data.received_intervals > 0 && `${data.received_intervals} of ${data.expected_intervals} half-hours received so far.`}</p>

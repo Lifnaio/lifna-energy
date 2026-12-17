@@ -50,3 +50,11 @@ it('shows dashes and a reason when nothing is connected', async () => {
   expect(host.textContent).not.toContain('Suggestions')
   root.unmount()
 })
+
+it('says when today’s figure is live from the Home Mini', async () => {
+  const { CostTile } = await import('./ComfortSummary')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const html = renderToStaticMarkup(<CostTile cost={{ available: true, net_gbp: 4.12, import_gbp: 3.67, standing_gbp: 0.45, export_gbp: 0, import_kwh: 19.08, complete: true, source: 'home_mini', live_kwh: 16.6 }} />)
+  expect(html).toContain('19.1 kWh imported')
+  expect(html).toContain('16.6 kWh is live from your Octopus Home Mini until smart meter readings arrive')
+})

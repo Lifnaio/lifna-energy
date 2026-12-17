@@ -119,3 +119,30 @@ it('explains when there are no prices', async () => {
   expect(host.textContent).toContain('needs Octopus prices')
   root.unmount()
 })
+
+it('sets band, season, cooling and night settings with the new controls', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  let body: any = null
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: any) => {
+    if (path === '/api/v1/plan') return { ok: true, status: 200, json: async () => plan }
+    if (path === '/api/v1/control') return { ok: true, status: 200, json: async () => control }
+    if (init?.method === 'PUT') { body = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({ ...body, saved: true }) } }
+    return { ok: true, status: 200, json: async () => settings }
+  }))
+  const host = document.createElement('div'), root = createRoot(host)
+  await act(async () => root.render(<ComfortPlanner />))
+  const radio = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(b => b.textContent === text)!
+  expect(radio('±0.5°').getAttribute('aria-checked')).toBe('true')
+  await act(async () => radio('±1°').click())
+  await act(async () => radio('Heat').click())
+  expect(radio('Heat').getAttribute('aria-checked')).toBe('true')
+  expect(host.textContent).toContain('23.0°C')
+  await act(async () => (host.querySelector('[aria-label="Raise cooling target"]') as HTMLButtonElement).click())
+  const night = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')][1]
+  await act(async () => night.click())
+  expect(host.querySelector('[aria-label="Night starts"]')).not.toBeNull()
+  await act(async () => (host.querySelector('[aria-label="Lower night temperature"]') as HTMLButtonElement).click())
+  await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(body).toMatchObject({ band_c: 1, season: 'heating', cooling_target_c: 23.5, setback_enabled: true, setback_c: 18 })
+  await act(async () => root.unmount())
+})

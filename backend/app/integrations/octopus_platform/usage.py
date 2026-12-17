@@ -267,6 +267,8 @@ def usage(points, readings, rates, config, period='day', date=None, direction='i
             if 'standing_gbp' in bar:
                 bar['standing_gbp'] = money(bar['standing_gbp'])
 
+    net = _net(points, readings, rates, config, start, end, granularity, intervals, standing, buckets) if direction == 'import' else None
+
     energy_kwh = sum((v['kwh'] for v in totals.values()), Decimal(0))
     energy_gbp = sum((v['gbp'] for v in totals.values()), Decimal(0))
     unpriced = sum(1 for i in intervals if i['gbp'] is None)
@@ -281,6 +283,8 @@ def usage(points, readings, rates, config, period='day', date=None, direction='i
               'received_intervals': len(intervals), 'expected_intervals': expected, 'unpriced_intervals': unpriced,
               'complete': bool(intervals) and len(intervals) >= expected and not unpriced,
               'band_basis': _band_basis(config, import_point, start, end)}
+    if net is not None:
+        result.update(net)
     if ev is not None:
         home_kwh = energy_kwh - ev_totals['kwh']
         result['ev'] = {**ev, 'kwh': str(ev_totals['kwh']), 'gbp': money(ev_totals['gbp']) if ev_totals['priced'] and not unpriced else None,
@@ -292,6 +296,67 @@ def usage(points, readings, rates, config, period='day', date=None, direction='i
     elif not intervals:
         result['message'] = 'No supplier readings for this period yet. They can arrive a day or more late.'
     return result
+
+
+def _net(points, readings, rates, config, start, end, granularity, intervals, standing, buckets):
+    """Import + standing charge − export income, per bucket and per day.
+
+    A figure is withheld (None) when any import or export half-hour in it has no
+    price, or when the property has an export meter whose readings for that
+    stretch haven't arrived yet. Without an export meter, export is zero.
+    """
+    exporters = [p for p in points if p['is_export']]
+    exports = [i for p in exporters for i in _intervals(p, readings, rates, config, start, end)]
+    def key_of(at):
+        return _bucket(granularity, at)[0] if granularity != 'half_hour' else at.astimezone(LONDON).date().isoformat()
+    def day_of(at):
+        return at.astimezone(LONDON).date().isoformat()
+    def tally(items, keyer):
+        out = {}
+        for item in items:
+            row = out.setdefault(keyer(item['start']), {'gbp': Decimal(0), 'priced': True, 'count': 0})
+            row['count'] += 1
+            if item['gbp'] is None: row['priced'] = False
+            else: row['gbp'] += item['gbp']
+        return out
+    def standing_by(keyer):
+        out = {}
+        for day, charge in standing.items():
+            at = datetime.combine(day, time(12), LONDON)
+            row = out.setdefault(keyer(at), {'gbp': Decimal(0), 'known': True})
+            if charge is None: row['known'] = False
+            else: row['gbp'] += charge
+        return out
+    def combine(imp, exp, stand):
+        if not imp or not imp['priced']: return None
+        if stand is not None and not stand['known']: return None
+        export_gbp = Decimal(0)
+        if exporters:
+            if not exp or not exp['priced']: return None
+            export_gbp = exp['gbp']
+        standing_gbp = stand['gbp'] if stand else Decimal(0)
+        return {'import_gbp': imp['gbp'], 'standing_gbp': standing_gbp, 'export_gbp': export_gbp, 'net_gbp': imp['gbp'] + standing_gbp - export_gbp}
+    days_imp, days_exp, days_stand = tally(intervals, day_of), tally(exports, day_of), standing_by(day_of)
+    daily = []
+    for day in sorted(days_imp):
+        row = combine(days_imp[day], days_exp.get(day), days_stand.get(day))
+        daily.append({'date': day, **({k: money(v) for k, v in row.items()} if row else {'import_gbp': None, 'standing_gbp': None, 'export_gbp': None, 'net_gbp': None}),
+                      'awaiting_export': bool(exporters) and day not in days_exp})
+    if granularity != 'half_hour':
+        b_imp, b_exp, b_stand = tally(intervals, key_of), tally(exports, key_of), standing_by(key_of)
+        for key, bar in buckets.items():
+            row = combine(b_imp.get(key), b_exp.get(key), b_stand.get(key))
+            bar['export_gbp'] = money(b_exp[key]['gbp']) if key in b_exp and b_exp[key]['priced'] else None
+            bar['net_gbp'] = money(row['net_gbp']) if row else None
+    export_priced = all(i['gbp'] is not None for i in exports)
+    export_total = sum((i['gbp'] for i in exports if i['gbp'] is not None), Decimal(0))
+    known = [d for d in daily if d['net_gbp'] is not None]
+    return {'export_meter': bool(exporters),
+            'export_gbp': (money(export_total) if export_priced else None) if exporters else '0.00',
+            'net_daily': daily,
+            'net_gbp': money(sum((Decimal(d['net_gbp']) for d in known), Decimal(0))) if daily and len(known) == len(daily) else None,
+            'net_per_day_gbp': money(sum((Decimal(d['net_gbp']) for d in known), Decimal(0)) / len(known)) if known else None,
+            'net_days': len(known)}
 
 
 def _band_basis(config, import_point, start, end):

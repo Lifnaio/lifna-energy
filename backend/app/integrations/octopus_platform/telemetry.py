@@ -7,7 +7,9 @@ from .transport import ProviderError
 
 DISCOVER='''query($account:String!){account(accountNumber:$account){properties{electricityMeterPoints{mpan meters{activeTo smartImportElectricityMeter{deviceId status type}}}}}}'''
 LATEST='''query($device:String!){smartMeterTelemetry(deviceId:$device){readAt consumption export demand consumptionDelta}}'''
+HALF_HOURLY='''query($device:String!,$start:DateTime!,$end:DateTime!){smartMeterTelemetry(deviceId:$device,grouping:HALF_HOURLY,start:$start,end:$end){readAt consumptionDelta}}'''
 STALE_SECONDS=180
+HALF_HOURLY_EVERY=timedelta(minutes=10)
 
 def number(value):
     try:
@@ -78,6 +80,36 @@ def sync(household,owner):
     for s in samples:merged[s['read_at']]=s
     history=sorted((s for s in merged.values() if instant(s['read_at'])>=now-timedelta(hours=3)),key=lambda s:instant(s['read_at']))[-180:]
     store.put('telemetry',{'property_id':property_id,'device':cached['device'],'samples':history,'last_fetch':utc(now),'error':None})
+    sync_half_hours(store,gql,cached['device'],property_id,now)
+
+def sync_half_hours(store,gql,device,property_id,now):
+    """Today's half-hourly import from the Home Mini, for the hours the smart meter hasn't published yet.
+
+    Best effort and throttled; failures keep whatever was stored and never stop live telemetry.
+    """
+    from .policy import LONDON
+    previous=store.get('telemetry_half_hours',default={})
+    midnight=datetime.combine(now.astimezone(LONDON).date(),datetime.min.time(),LONDON).astimezone(timezone.utc)
+    same=previous.get('device')==device and previous.get('property_id')==property_id and previous.get('from')==utc(midnight)
+    try:
+        if same and now-instant(previous['fetched_at'])<HALF_HOURLY_EVERY:return
+    except (KeyError,ValueError,TypeError):pass
+    try:
+        data,errors=gql.query(HALF_HOURLY,{'device':device,'start':utc(midnight),'end':utc(now)})
+    except ProviderError as error:
+        if error.code=='rate_limited':raise
+        return
+    raw=(data or {}).get('smartMeterTelemetry')
+    if errors or not isinstance(raw,list):return
+    slots={}
+    for row in raw:
+        try:at=instant(row['readAt'])
+        except (KeyError,ValueError,TypeError,AttributeError):continue
+        wh=number(row.get('consumptionDelta'))
+        if wh is None or wh<0 or not midnight<=at<=now:continue
+        # readAt marks the start of the half-hour the delta covers.
+        slots[utc(at)]=str(wh/1000)
+    store.put('telemetry_half_hours',{'device':device,'property_id':property_id,'from':utc(midnight),'fetched_at':utc(now),'slots':slots})
 
 def snapshot(store,connected,now=None):
     now=now or datetime.now(timezone.utc);value=store.get('telemetry',default={})
