@@ -15,3 +15,4 @@ a:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid var
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 .plugin-settings{display:grid;gap:12px}.plugin-settings select{width:100%;min-height:44px;padding:12px;border:1px solid #cbd5e1;border-radius:var(--lifna-radius-control);font:inherit;background:#fff}.plugin-settings h4{margin:16px 0 0}
 .plugin-readings{width:100%;border-collapse:collapse}.plugin-readings th,.plugin-readings td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--lifna-border);font-weight:400}.plugin-readings th{font-weight:600}.plugin-readings td:nth-child(2){font-variant-numeric:tabular-nums;white-space:nowrap}
+.plugin-readings th.reading-group{padding-top:18px;color:var(--lifna-muted);font-size:.85rem;font-weight:700;text-transform:none;border-bottom:1px solid var(--lifna-border)}

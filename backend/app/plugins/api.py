@@ -93,7 +93,10 @@ def list_plugins(lifna_session: str | None = Cookie(default=None)) -> dict:
     registry = plugin_registry()
     return {"plugins": [describe(account.id, loaded) for loaded in registry.all()],
             "unavailable": [{"entry_point": error.entry_point, "package": error.distribution, "reason": error.reason}
-                            for error in registry.errors]}
+                            for error in registry.errors],
+            # Installed on this server but not listed in ENABLED_PLUGINS.
+            "installed_not_enabled": sorted(registry.available - {loaded.manifest.id for loaded in registry.all()}
+                                            - {error.entry_point for error in registry.errors})}
 
 
 @router.put("/{plugin_id}")
@@ -152,8 +155,8 @@ def refresh(plugin_id: str, lifna_session: str | None = Cookie(default=None)) ->
 def readings(plugin_id: str, lifna_session: str | None = Cookie(default=None)) -> dict:
     account = _account(lifna_session)
     _loaded(plugin_id)
-    # Plugins may store discovered devices under "devices" ([{"id", "name", ...}]) so readings can be labelled.
-    devices = store.state(account.id, plugin_id).get("devices") or []
-    names = {str(item["id"]): str(item["name"]) for item in devices
-             if isinstance(item, dict) and item.get("id") is not None and item.get("name")}
-    return {"readings": store.latest_readings(account.id, plugin_id), "device_names": names}
+    labels = store.state(account.id, plugin_id).get("device_labels") or {}
+    rows = store.latest_readings(account.id, plugin_id)
+    for row in rows:
+        row["device_name"] = labels.get(row["device_id"]) if isinstance(labels, dict) else None
+    return {"readings": rows}

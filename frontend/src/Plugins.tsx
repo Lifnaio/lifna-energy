@@ -11,7 +11,7 @@ export type LoadedPlugin = {
   config: Record<string, unknown>; status: { state?: string; message?: string | null; at?: number }
   job_state: Job[]; documentation?: string | null; license?: string | null
 }
-type Reading = { device_id: string; metric: string; value: number | string; observed_at: string; quality: string }
+type Reading = { device_id: string; device_name?: string | null; metric: string; value: number | string; observed_at: string; quality: string }
 
 const UNITS: Record<string, string> = { _c: '°C', _w: 'W', _kwh: 'kWh', _pct: '%', _bar: 'bar' }
 const METRIC_NAMES: Record<string, string> = {
@@ -36,6 +36,25 @@ export function formatReading(reading: Reading) {
 }
 const when = (seconds: number | null | undefined) => seconds ? new Date(seconds * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never'
 
+const time = (value: string) => new Date(value).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })
+// Energy readings are totals for the hour that ends at observed_at.
+export function readingTime(reading: Reading) {
+  if (!reading.metric.endsWith('_kwh')) return time(reading.observed_at)
+  const end = new Date(reading.observed_at); const start = new Date(end.getTime() - 3600_000)
+  const hhmm = (date: Date) => date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return `${end.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${hhmm(start)}–${hhmm(end)}`
+}
+// One group per device, named by the plugin. Groups with live values come before hourly energy totals.
+export function groupReadings(readings: Reading[]) {
+  const groups = new Map<string, { key: string; name: string; readings: Reading[]; energy: boolean }>()
+  for (const reading of readings) {
+    const group = groups.get(reading.device_id) ?? { key: reading.device_id, name: reading.device_name || reading.device_id, readings: [], energy: true }
+    group.readings.push(reading); group.energy = group.energy && reading.metric.endsWith('_kwh')
+    groups.set(reading.device_id, group)
+  }
+  return [...groups.values()].sort((a, b) => Number(a.energy) - Number(b.energy))
+}
+
 export function pluginState(plugin: LoadedPlugin | undefined): { connected: boolean; label: string; message: string } {
   if (!plugin) return { connected: false, label: 'Not available', message: 'This plugin is not turned on for this server.' }
   if (!plugin.enabled) return { connected: false, label: 'Not connected', message: 'Enter your login details to connect.' }
@@ -56,10 +75,10 @@ async function send(path: string, method: string, body?: unknown) {
 
 export function PluginSettings({ pluginId }: { pluginId: string }) {
   const [plugin, setPlugin] = useState<LoadedPlugin | null | undefined>(undefined)
+  const [installed, setInstalled] = useState(false)
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [config, setConfig] = useState<Record<string, unknown>>({})
   const [readings, setReadings] = useState<Reading[]>([])
-  const [deviceNames, setDeviceNames] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -70,13 +89,11 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
     try {
       const result = await send('/api/v1/plugins', 'GET')
       const found: LoadedPlugin | undefined = result.plugins.find((item: LoadedPlugin) => item.id === pluginId)
+      setInstalled((result.installed_not_enabled ?? []).includes(pluginId))
       setPlugin(found ?? null)
       if (found) {
         setConfig(current => Object.keys(current).length ? current : defaults(found))
-        if (found.enabled) {
-          const latest = await send(`${base}/readings`, 'GET')
-          setReadings(latest.readings); setDeviceNames(latest.device_names ?? {})
-        }
+        if (found.enabled) setReadings((await send(`${base}/readings`, 'GET')).readings)
       }
       return found
     } catch (error) {
@@ -94,7 +111,9 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
   }, [plugin])
 
   if (plugin === undefined) return <p role="status">Checking this plugin…</p>
-  if (plugin === null) return <div className="plugin-settings"><p>This plugin is not turned on for this server yet. The person who runs this lifnaEnergy installation adds <code>{pluginId}</code> to the <code>ENABLED_PLUGINS</code> setting and redeploys; then you can connect it here.</p></div>
+  if (plugin === null) return <div className="plugin-settings">{installed
+    ? <p>This plugin is installed but not turned on for this server. The person who runs this lifnaEnergy installation adds <code>{pluginId}</code> to the <code>ENABLED_PLUGINS</code> setting (comma-separated) and redeploys; then you can connect it here.</p>
+    : <p>This integration is planned but not available yet, so there is nothing to turn on. It will appear here when a release includes it.</p>}</div>
 
   const properties = plugin.configuration_schema.properties ?? {}
   const titles = plugin.configuration_schema.secret_titles ?? {}
@@ -147,7 +166,10 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
         <button className="secondary-button" disabled={busy} onClick={() => action(() => send(base, 'PUT', { enabled: false }), 'Paused. Your login is kept; nothing is fetched until you connect again.')}>Pause</button>
       </div>
       <h4>Latest readings</h4>
-      {readings.length ? <table className="plugin-readings"><tbody>{readings.map(reading => <tr key={reading.device_id + reading.metric}><th scope="row">{deviceNames[reading.device_id] ? `${deviceNames[reading.device_id]} · ` : ''}{metricLabel(reading.metric)}</th><td>{formatReading(reading)}</td><td><small>{new Date(reading.observed_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</small></td></tr>)}</tbody></table> : <p>No readings yet.</p>}
+      {readings.length ? <table className="plugin-readings">{groupReadings(readings).map(group => <tbody key={group.key}>
+        <tr><th colSpan={3} scope="rowgroup" className="reading-group">{group.name}</th></tr>
+        {group.readings.map(reading => <tr key={reading.device_id + reading.metric}><th scope="row">{metricLabel(reading.metric)}</th><td>{formatReading(reading)}</td><td><small>{readingTime(reading)}</small></td></tr>)}
+      </tbody>)}</table> : <p>No readings yet.</p>}
       <details><summary>Update schedule</summary>{plugin.job_state.map(job => <p key={job.job}><b>{titleCase(job.job)}</b>: last success {when(job.last_success)}; next {job.running ? 'running now' : when(job.next_run)}{job.last_error ? `; last problem: ${job.last_error}` : ''}</p>)}</details>
     </>}
     {(plugin.enabled || Object.keys(plugin.credentials_saved).length > 0) && <div className="inline-actions">

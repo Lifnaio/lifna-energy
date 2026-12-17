@@ -261,6 +261,7 @@ class MerossPluginTests(unittest.TestCase):
         self.assertTrue(all(is_valid_metric(r.metric) and r.observed_at == NOW for r in result.readings))
         self.assertEqual(result.message, "2 of 3 thermostats online")
         self.assertEqual([d["name"] for d in ctx.state.get("devices")], ["Hall", "Bedroom", "Loft"])
+        self.assertEqual(ctx.state.get("device_labels"), {"t1": "Hall", "hub:sub-1": "Bedroom", "t2": "Loft"})
 
     def test_reuses_session_and_signs_in_again_when_login_changes(self):
         first = FakeCloud()

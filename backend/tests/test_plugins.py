@@ -125,7 +125,9 @@ class LoaderTests(unittest.TestCase):
 
     def test_empty_setting_loads_nothing_and_star_loads_all(self):
         points = [entry_point("org.example.meter", "FakePlugin")]
-        self.assertEqual(PluginRegistry().load("", points).all(), [])
+        empty = PluginRegistry().load("", points)
+        self.assertEqual(empty.all(), [])
+        self.assertEqual(empty.available, {"org.example.meter"})
         self.assertEqual(len(PluginRegistry().load("*", points).all()), 1)
 
     def test_invalid_plugins_are_reported_not_loaded(self):
@@ -284,12 +286,13 @@ class ApiTests(Fixture):
                 asyncio.run(api.change_install("org.example.meter", api.InstallChange(config=bad), "s"))
             self.assertEqual(error.exception.status_code, 400)
 
-    def test_readings_carry_device_names_from_plugin_state(self):
-        self.store.save_readings(7, "org.example.meter", [DeviceReading("t1", "room_temp_c", 20.5, NOW, "measured")])
-        self.store.state(7, "org.example.meter").put("devices", [{"id": "t1", "name": "Hall"}, {"id": "t2"}, "junk"])
-        result = api.readings("org.example.meter", "s")
-        self.assertEqual(result["device_names"], {"t1": "Hall"})
-        self.assertEqual(result["readings"][0]["value"], 20.5)
+    def test_readings_carry_device_names(self):
+        self.store.save_install(7, FakePlugin.manifest, enabled=True)
+        self.store.save_readings(7, "org.example.meter", [DeviceReading("inv-1", "solar_power_w", 5.0, NOW, "measured"),
+                                                        DeviceReading("inv-2", "solar_power_w", 6.0, NOW, "measured")])
+        self.store.state(7, "org.example.meter").put("device_labels", {"inv-1": "Garage inverter"})
+        rows = {row["device_id"]: row["device_name"] for row in api.readings("org.example.meter", "s")["readings"]}
+        self.assertEqual(rows, {"inv-1": "Garage inverter", "inv-2": None})
 
     def test_unknown_plugin_and_signed_out_are_refused(self):
         with self.assertRaises(HTTPException) as error:

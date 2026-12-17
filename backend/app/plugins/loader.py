@@ -57,6 +57,8 @@ class PluginRegistry:
     def __init__(self) -> None:
         self._plugins: dict[str, LoadedPlugin] = {}
         self.errors: list[PluginLoadError] = []
+        # Entry point names found on this server, loaded or not (names only; nothing is imported).
+        self.available: set[str] = set()
 
     def load(self, enabled: str, entry_points: Iterable[metadata.EntryPoint] | None = None) -> "PluginRegistry":
         wanted = parse_enabled(enabled)
@@ -66,6 +68,7 @@ class PluginRegistry:
             points = installed + [point for point in builtin_entry_points() if point.name not in names]
         else:
             points = list(entry_points)
+        self.available = {point.name for point in points}
         for point in points:
             if wanted is not None and point.name not in wanted:
                 continue

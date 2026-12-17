@@ -373,6 +373,17 @@ def octopus_data(period: Literal['today', 'week', 'month', 'year', 'custom'] = '
     return octopus_action(lambda: octopus_service.overview(account.id, period, date, start))
 
 
+@app.get("/api/v1/integrations/octopus/tariff-history")
+def octopus_tariff_history(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Every tariff agreement on the selected property with its dated price changes."""
+    account = require_account(lifna_session)
+    from .integrations.octopus_platform.discovery import selected_points
+    from .integrations.octopus_platform.tariff_history import tariff_history
+    store = octopus_service.Store(account.id)
+    config = store.get('config', default={})
+    return tariff_history(selected_points(store.get('properties', default=[]), config), store.rows('rate'), config)
+
+
 @app.get("/api/v1/energy/usage")
 def energy_usage(period: Literal['day', 'week', 'month', 'year'] = 'day', date: str | None = None,
                  direction: Literal['import', 'export'] = 'import', lifna_session: str | None = Cookie(default=None)) -> dict:

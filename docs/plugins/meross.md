@@ -64,7 +64,7 @@ unreachable valve is reported offline without hiding the others.
 
 Device ids are the Meross device uuid for thermostats, and `<hub uuid>:<valve id>`
 for valves. Names, models, supported modes and temperature limits are stored in
-the plugin's state under `devices` for display.
+the plugin's state under `devices` for display, and names go under `device_labels` so Settings shows each room by name.
 
 ## Controls
 

@@ -368,6 +368,8 @@ class MerossPlugin(Plugin):
             add(item.device_id, "x-meross-mode", item.mode)
             add(item.device_id, "x-meross-heating", item.heating)
             add(item.device_id, "x-meross-window_open", item.window_open)
+        context.state.put("device_labels", {**(context.state.get("device_labels") or {}),
+                                            **{item.device_id: item.name for item in thermostats}})
         context.state.put("devices", [
             {"id": item.device_id, "kind": "thermostat", "name": item.name, "model": item.model, "online": item.online,
              "modes": item.modes, "min_c": item.min_c, "max_c": item.max_c} for item in thermostats])

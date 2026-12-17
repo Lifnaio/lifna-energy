@@ -27,6 +27,7 @@ ENERGY_METRICS = {
     "HEAT_GENERATED": "heat_pump_heat_kwh",
     "EARNED_ENVIRONMENT_ENERGY": "x-vaillant-environment_kwh",
 }
+MODE_NAMES = {"heating": "heating", "domestic_hot_water": "hot water", "cooling": "cooling", "total": "total"}
 BRANDS = ["vaillant", "sdbg", "glow-worm", "bulex", "demirdokum"]
 
 
@@ -185,6 +186,7 @@ class VaillantPlugin(Plugin):
         if not devices:
             raise PluginError("No heating systems were found on this myVAILLANT account.")
         context.state.put("devices", devices)
+        _merge_labels(context, {device["id"]: device["name"] for device in devices})
         return JobResult(readings=tuple(readings), message=f"{len(readings)} live values")
 
     async def _energy(self, api, context: PluginContext) -> JobResult:
@@ -196,11 +198,13 @@ class VaillantPlugin(Plugin):
         if cursor:
             start = max(start, datetime.fromisoformat(cursor) - ENERGY_OVERLAP)
         readings: list[DeviceReading] = []
+        labels: dict[str, str] = {}
         async for system in api.get_systems():
             for device in getattr(system, "devices", []):
                 if not getattr(device, "data", None):
                     continue
                 tz = getattr(device, "timezone", None)
+                name = getattr(device, "name_display", None) or "Heat generator"
                 async for series in api.get_data_by_device(device, DeviceDataBucketResolution.HOUR, start, now):
                     # The bucket response names its type `energy_type`; the device listing uses `value_type`.
                     kind = getattr(series, "energy_type", None) or getattr(series, "value_type", None) or ""
@@ -208,11 +212,19 @@ class VaillantPlugin(Plugin):
                     if metric is None:
                         continue
                     mode = (series.operation_mode or "total").lower()
+                    labels[f"{device.device_uuid}:{mode}"] = f"{name}, {MODE_NAMES.get(mode, mode.replace('_', ' '))}"
                     for bucket in series.data:
                         if bucket.value is None:
                             continue
                         readings.append(DeviceReading(
                             f"{device.device_uuid}:{mode}", metric, round(bucket.value / 1000, 4),
                             _aware(bucket.end_date, tz), "measured"))
+        _merge_labels(context, labels)
         context.state.put("energy_cursor", now.isoformat())
         return JobResult(readings=tuple(readings), message=f"{len(readings)} hourly energy values")
+
+
+def _merge_labels(context: PluginContext, labels: dict[str, str]) -> None:
+    """Record display names for device ids under the SDK's ``device_labels`` state key."""
+    if labels:
+        context.state.put("device_labels", {**(context.state.get("device_labels") or {}), **labels})
