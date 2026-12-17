@@ -10,6 +10,7 @@ This project is Apache-2.0. The direct runtime/build dependencies selected for t
 | Alembic | migrations | MIT |
 | Pydantic Settings | configuration | MIT |
 | psycopg 3 | PostgreSQL driver (used unmodified as a library) | LGPL-3.0-only |
+| myPyllant | Vaillant plugin: unofficial myVAILLANT client (pulls in aiohttp, Apache-2.0 AND MIT) | MIT |
 | React / React DOM | interface | MIT |
 | Vite and React plugin | frontend build | MIT |
 | TypeScript | type checking | Apache-2.0 |

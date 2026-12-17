@@ -16,6 +16,17 @@ from lifna_energy.sdk import ENTRY_POINT_GROUP, EXTENSION_API_VERSION, Extension
 
 logger = logging.getLogger(__name__)
 
+# First-party plugins that ship inside this repository. They are offered through
+# the same entry-point path (and ENABLED_PLUGINS gate) as installed packages, so
+# they work whether or not lifnaEnergy itself was pip-installed.
+BUILTIN_PLUGINS = {
+    "org.lifnaenergy.vaillant": "lifna_energy.plugins.vaillant:VaillantPlugin",
+}
+
+
+def builtin_entry_points() -> list[metadata.EntryPoint]:
+    return [metadata.EntryPoint(name=name, value=value, group=ENTRY_POINT_GROUP) for name, value in BUILTIN_PLUGINS.items()]
+
 
 @dataclass(frozen=True)
 class LoadedPlugin:
@@ -48,7 +59,12 @@ class PluginRegistry:
 
     def load(self, enabled: str, entry_points: Iterable[metadata.EntryPoint] | None = None) -> "PluginRegistry":
         wanted = parse_enabled(enabled)
-        points = list(entry_points) if entry_points is not None else list(metadata.entry_points(group=ENTRY_POINT_GROUP))
+        if entry_points is None:
+            installed = list(metadata.entry_points(group=ENTRY_POINT_GROUP))
+            names = {point.name for point in installed}
+            points = installed + [point for point in builtin_entry_points() if point.name not in names]
+        else:
+            points = list(entry_points)
         for point in points:
             if wanted is not None and point.name not in wanted:
                 continue

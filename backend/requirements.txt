@@ -5,3 +5,4 @@ alembic>=1.20.1,<2.0
 pydantic-settings>=2.16.4,<3.0
 cryptography>=51.0.1,<52
 psycopg[binary]>=3.2,<4
+myPyllant>=0.9.22,<0.10
