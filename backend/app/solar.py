@@ -111,3 +111,17 @@ def solar_between(household_id: int, start: datetime, end: datetime, store: Plug
         "unpriced_kwh": round(unpriced, 2),
         "through": max(row["observed_at"] for row in rows).isoformat(),
     }
+
+
+def grid_halfhours(household_id: int, start: datetime, end: datetime, store: PluginStore | None = None) -> dict:
+    """Grid import and export (kWh) per half-hour from GivEnergy grid power, keyed by slot start (UTC)."""
+    store = store or PluginStore()
+    rows = store.readings_between(household_id, ("grid_power_w",), start, end)
+    slots: dict[datetime, dict[str, float]] = defaultdict(lambda: {"import_kwh": 0.0, "export_kwh": 0.0, "seconds": 0.0})
+    for at, seconds, values in _power_steps(rows):
+        grid = values.get("grid_power_w", 0.0)
+        slot = slots[start + HALF_HOUR * int((at - start) / HALF_HOUR)]
+        slot["import_kwh"] += max(0.0, grid) * seconds / 3600 / 1000
+        slot["export_kwh"] += max(0.0, -grid) * seconds / 3600 / 1000
+        slot["seconds"] += seconds
+    return dict(slots)
