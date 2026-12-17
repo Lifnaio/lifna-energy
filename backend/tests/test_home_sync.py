@@ -188,3 +188,30 @@ class HomeSyncTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnsureGivEnergyTests(unittest.TestCase):
+    def setUp(self):
+        self.original = (home_sync.SessionLocal, home_sync.store)
+        sessions = database()
+        home_sync.SessionLocal, home_sync.store = sessions, PluginStore(sessions)
+
+    def tearDown(self):
+        home_sync.SessionLocal, home_sync.store = self.original
+
+    def test_paired_home_install_turns_givenergy_on_once(self):
+        from app.plugins.loader import PluginRegistry
+        registry = PluginRegistry().load(GIV)
+        mock.patch("app.plugins.runtime.plugin_registry", return_value=registry).start()
+        self.addCleanup(mock.patch.stopall)
+        with mock.patch.object(home_sync, "is_home_install", return_value=False):
+            self.assertFalse(home_sync.ensure_givenergy(1))  # The cloud never reads GivTCP.
+        with mock.patch.object(home_sync, "is_home_install", return_value=True):
+            self.assertTrue(home_sync.ensure_givenergy(1))
+            install = home_sync.store.install(1, GIV)
+            self.assertTrue(install.enabled)
+            self.assertEqual([job["job"] for job in home_sync.store.jobs(1, GIV)], ["live"])
+            # Switched off by the user: left off.
+            home_sync.store.save_install(1, registry.get(GIV).manifest, enabled=False)
+            self.assertFalse(home_sync.ensure_givenergy(1))
+            self.assertFalse(home_sync.store.install(1, GIV).enabled)

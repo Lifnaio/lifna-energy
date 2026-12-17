@@ -18,8 +18,15 @@ over the home network for free and without limits, so this plugin reads GivTCP.
 | GivTCP REST service | Self-hosted lifnaEnergy on the same network as GivTCP | GivTCP address, for example `http://192.168.1.20:6345` (reads `/getCache`) |
 
 With the Home Assistant source the plugin reads entities named
-`sensor.givtcp_<serial>_…` through Home Assistant's REST API. The add-on asks for
+`sensor.<prefix>_<serial>_…` (any GivTCP device prefix starting with `giv`, such
+as `givtcp` or `givtcp2`) through Home Assistant's REST API. The add-on asks for
 Home Assistant API access for this (`homeassistant_api: true`).
+
+If Home Assistant has no GivTCP sensors (GivTCP's MQTT output or Home Assistant
+auto discovery is off, or no MQTT broker is set up), the plugin reads GivTCP's own
+REST service instead: the GivTCP address if one is entered, otherwise any running
+GivTCP add-on it finds through the Supervisor, on port 6345. Finding the add-on
+uses the Supervisor's read-only add-on list (`hassio_api: true`).
 
 ## Readings
 
