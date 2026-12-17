@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { RouteLink } from './routing'
+import { Disclosure } from './Disclosure'
+import { useWidth } from './Usage'
 
 // Heat pump data from connected plugins (Vaillant today), via /api/v1/heating.
 
@@ -10,7 +12,10 @@ type Day = { date: string; electric_kwh: number | null; heat_kwh: number | null;
 export type HeatingSummary = { connected: false } | {
   connected: true; zones: { name: string; temperature_c?: number; target_c?: number; observed_at: string; stale: boolean }[]
   outdoor: Value; flow: Value; hot_water: { temperature: Value; target: Value }; power_w: number | null; days: Day[]; energy_through: string | null; pricing?: Pricing | null; seasonal?: Seasonal | null
+  temperatures?: Temperatures
 }
+export type TempPoint = { at: string; inside?: number; target?: number; outdoor?: number }
+type Temperatures = { from: string; to: string; points: TempPoint[] }
 type PeriodCosts = { connected: false } | { connected: true; electric_kwh: number; heat_kwh: number; cop: number | null; cost_gbp: number | null; unpriced_kwh: number; average_pence: number | null; modes: { mode: string; electric_kwh: number; heat_kwh: number; cost_gbp: number }[]; energy_through: string; pricing?: Pricing | null }
 
 const money = (value: number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value)
@@ -52,6 +57,98 @@ function Tile({ label, value, detail }: { label: string; value: string; detail?:
   return <div className="hp-tile"><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</div>
 }
 
+export function comfortState(inside?: number, target?: number) {
+  if (inside === undefined || target === undefined) return { key: 'unknown', label: 'No target set' }
+  if (inside < target - 0.5) return { key: 'cool', label: `${(target - inside).toFixed(1)}° below target` }
+  if (inside > target + 0.5) return { key: 'warm', label: `${(inside - target).toFixed(1)}° above target` }
+  return { key: 'comfortable', label: 'Comfortable' }
+}
+
+/** Arc from 14° to 26° with the inside temperature as the fill and a tick at the target. */
+function ComfortDial({ inside, target, state }: { inside?: number; target?: number; state: string }) {
+  const low = 14, high = 26, r = 64, c = 80, sweep = 240, startAngle = 150
+  const angle = (t: number) => startAngle + (Math.min(high, Math.max(low, t)) - low) / (high - low) * sweep
+  const point = (deg: number, radius = r) => [c + radius * Math.cos(deg * Math.PI / 180), c + radius * Math.sin(deg * Math.PI / 180)]
+  const arc = (from: number, to: number) => { const [x1, y1] = point(from), [x2, y2] = point(to); return `M${x1},${y1} A${r},${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2},${y2}` }
+  const [tx1, ty1] = point(angle(target ?? low), r - 11), [tx2, ty2] = point(angle(target ?? low), r + 11)
+  return <svg className={`comfort-dial state-${state}`} viewBox="0 0 160 136" role="img" aria-label={`Inside ${temp(inside)}${target !== undefined ? `, target ${temp(target)}` : ''}`}>
+    <path d={arc(startAngle, startAngle + sweep)} className="dial-track" />
+    {inside !== undefined && <path d={arc(startAngle, angle(inside))} className="dial-fill" />}
+    {target !== undefined && <line x1={tx1} y1={ty1} x2={tx2} y2={ty2} className="dial-target" />}
+    <text x={c} y={c + 2} textAnchor="middle" className="dial-value">{inside === undefined ? '—' : `${inside.toFixed(1)}°`}</text>
+    <text x={c} y={c + 24} textAnchor="middle" className="dial-label">{target === undefined ? 'inside' : `target ${target.toFixed(1)}°`}</text>
+  </svg>
+}
+
+export function TemperatureChart({ data }: { data: Temperatures }) {
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const [hover, setHover] = useState<number | null>(null)
+  const points = data.points
+  const values = points.flatMap(p => [p.inside, p.target, p.outdoor]).filter((v): v is number => typeof v === 'number')
+  if (points.length < 2 || !values.length) return <p className="chart-note">The temperature chart appears once a few readings have arrived.</p>
+  const height = width < 500 ? 180 : 220, left = 34, right = 8, top = 10, bottom = 24
+  const low = Math.floor(Math.min(...values) / 5) * 5, high = Math.ceil(Math.max(...values) / 5) * 5 || 5
+  const start = Date.parse(data.from), span = Date.parse(data.to) - start
+  const x = (at: string) => left + (Date.parse(at) - start) / span * (width - left - right)
+  const y = (t: number) => top + (high - t) / (high - low || 1) * (height - top - bottom)
+  const line = (key: 'inside' | 'target' | 'outdoor', step = false) => {
+    let d = '', last: TempPoint | null = null
+    for (const p of points) {
+      const v = p[key]; if (typeof v !== 'number') continue
+      const gap = !last || Date.parse(p.at) - Date.parse(last.at) > 60 * 60000
+      d += gap ? `M${x(p.at)},${y(v)}` : step ? `H${x(p.at)}V${y(v)}` : `L${x(p.at)},${y(v)}`
+      last = p
+    }
+    return d
+  }
+  const inside = line('inside')
+  const firstInside = points.find(p => typeof p.inside === 'number'), lastInside = [...points].reverse().find(p => typeof p.inside === 'number')
+  const area = inside && firstInside && lastInside ? `${inside}L${x(lastInside.at)},${height - bottom}L${x(firstInside.at)},${height - bottom}Z` : ''
+  const ticks = Array.from({ length: (high - low) / 5 + 1 }, (_, i) => low + i * 5)
+  const hours = Array.from({ length: 5 }, (_, i) => new Date(start + span * i / 4))
+  const shown = hover === null ? null : points[hover]
+  const pick = (clientX: number, box: DOMRect) => {
+    const at = start + (clientX - box.left - left) / (box.width - left - right) * span
+    let best = 0
+    points.forEach((p, i) => { if (Math.abs(Date.parse(p.at) - at) < Math.abs(Date.parse(points[best].at) - at)) best = i })
+    setHover(best)
+  }
+  return <div className="temp-chart" ref={ref}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Inside, target and outdoor temperature over the last 24 hours"
+      onMouseMove={e => pick(e.clientX, e.currentTarget.getBoundingClientRect())} onMouseLeave={() => setHover(null)}
+      onTouchStart={e => pick(e.touches[0].clientX, e.currentTarget.getBoundingClientRect())}>
+      <defs><linearGradient id="inside-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#7c3aed" stopOpacity=".18" /><stop offset="1" stopColor="#7c3aed" stopOpacity="0" /></linearGradient></defs>
+      {ticks.map(t => <g key={t}><line className="grid" x1={left} x2={width - right} y1={y(t)} y2={y(t)} /><text className="tick" x={left - 8} y={y(t) + 4} textAnchor="end">{t}°</text></g>)}
+      {hours.map((h, i) => <text key={i} className="tick" x={left + (width - left - right) * i / 4} y={height - 6} textAnchor={i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}>{h.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}</text>)}
+      {area && <path d={area} fill="url(#inside-fill)" />}
+      <path d={line('outdoor')} className="line-outdoor" />
+      <path d={line('target', true)} className="line-target" />
+      <path d={inside} className="line-inside" />
+      {shown && <g><line className="cursor" x1={x(shown.at)} x2={x(shown.at)} y1={top} y2={height - bottom} />
+        {typeof shown.inside === 'number' && <circle cx={x(shown.at)} cy={y(shown.inside)} r="4.5" className="dot-inside" />}
+        {typeof shown.outdoor === 'number' && <circle cx={x(shown.at)} cy={y(shown.outdoor)} r="4" className="dot-outdoor" />}</g>}
+    </svg>
+    {shown && <div className="usage-tooltip temp-tooltip" role="status" style={{ left: Math.min(Math.max(x(shown.at), 80), width - 80), top: 0 }}>
+      <b>{clock(shown.at)}</b>
+      {typeof shown.inside === 'number' && <span><i className="swatch sw-inside" />Inside<em>{temp(shown.inside)}</em></span>}
+      {typeof shown.target === 'number' && <span><i className="swatch sw-target" />Target<em>{temp(shown.target)}</em></span>}
+      {typeof shown.outdoor === 'number' && <span><i className="swatch sw-outdoor" />Outdoor<em>{temp(shown.outdoor)}</em></span>}
+    </div>}
+    <ul className="usage-legend"><li><i className="swatch sw-inside" />Inside</li><li><i className="swatch sw-target" />Target</li><li><i className="swatch sw-outdoor" />Outdoor</li></ul>
+  </div>
+}
+
+function WeekBars({ days }: { days: Day[] }) {
+  const shown = [...days].reverse()
+  const max = Math.max(0.01, ...shown.map(d => d.cost_gbp ?? 0))
+  return <div className="week-bars" role="list">{shown.map(day => <div key={day.date} role="listitem" className="week-bar" aria-label={`${weekday(day.date)}: ${day.electric_kwh === null ? 'no data' : `${costText(day.cost_gbp, day.unpriced_kwh)}, COP ${day.cop?.toFixed(1) ?? 'unknown'}`}`}>
+    <span className="week-value">{day.cost_gbp === null ? '—' : money(day.cost_gbp)}</span>
+    <span className="week-track"><i style={{ height: `${Math.max(day.cost_gbp ? 4 : 0, (day.cost_gbp ?? 0) / max * 100)}%` }} /></span>
+    <span className="week-day">{new Date(day.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+    <span className="week-cop">{day.cop === null ? '—' : `COP ${day.cop.toFixed(1)}`}</span>
+  </div>)}</div>
+}
+
 export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
   const { data, error } = useJson<HeatingSummary>('/api/v1/heating')
   if (error) return <section className="card"><p role="alert">{error}</p></section>
@@ -59,37 +156,60 @@ export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
   if (!data.connected) return fallback
   const today = data.days[0]
   const stale = [data.outdoor, data.flow, data.hot_water.temperature, ...data.zones].some(item => item?.stale)
+  const rooms = data.zones.filter(zone => typeof zone.temperature_c === 'number')
+  const avg = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined
+  const inside = avg(rooms.map(zone => zone.temperature_c!))
+  const target = avg(rooms.filter(zone => typeof zone.target_c === 'number').map(zone => zone.target_c!))
+  const state = comfortState(inside, target)
+  const running = data.power_w !== null && data.power_w >= 50
+  const week = data.days.filter(day => day.electric_kwh !== null)
+  const weekElectric = week.reduce((sum, day) => sum + (day.electric_kwh ?? 0), 0), weekHeat = week.reduce((sum, day) => sum + (day.heat_kwh ?? 0), 0)
+  const weekCost = week.reduce((sum, day) => sum + (day.cost_gbp ?? 0), 0)
+  const weekCop = weekElectric >= 0.1 ? weekHeat / weekElectric : null
   return <>
-    <section className="card hp-live" aria-label="Heat pump now">
-      <h3>Now</h3>
-      <div className="hp-tiles">
-        {data.zones.map(zone => <Tile key={zone.name} label={zone.name} value={temp(zone.temperature_c)} detail={zone.target_c !== undefined ? `Target ${temp(zone.target_c)}` : undefined} />)}
-        <Tile label="Outdoor" value={temp(data.outdoor?.value)} />
-        <Tile label="Hot water" value={temp(data.hot_water.temperature?.value)} detail={data.hot_water.target ? `Target ${temp(data.hot_water.target.value)}` : undefined} />
-        <Tile label="Flow temperature" value={temp(data.flow?.value)} />
-        <Tile label="Heat pump power" value={data.power_w === null ? '—' : `${data.power_w} W`} />
+    <section className={`card comfort-hero state-${state.key}`} aria-label="Heat pump now">
+      <div className="comfort-main">
+        <ComfortDial inside={inside} target={target} state={state.key} />
+        <div className="comfort-copy">
+          <span className={`comfort-state state-${state.key}`}>{state.label}</span>
+          <span className={`hp-status ${running ? 'running' : 'idle'}`}>{running ? `Heat pump running · ${data.power_w} W` : 'Heat pump idle'}</span>
+          <dl className="comfort-facts">
+            <div><dt>Outdoor</dt><dd>{temp(data.outdoor?.value)}</dd></div>
+            <div><dt>Hot water</dt><dd>{temp(data.hot_water.temperature?.value)}{data.hot_water.target && <small>Target {temp(data.hot_water.target.value)}</small>}</dd></div>
+            <div><dt>Flow</dt><dd>{temp(data.flow?.value)}</dd></div>
+          </dl>
+        </div>
       </div>
-      <small>{stale ? 'Some values are more than an hour old; Vaillant may be unreachable.' : `From Vaillant, updated every 15 minutes${data.outdoor ? `, last at ${clock(data.outdoor.observed_at)}` : ''}.`} Monitoring only: lifnaEnergy does not change your heating.</small>
+      {rooms.length > 0 && <ul className="room-list">{rooms.map(zone => {
+        const s = comfortState(zone.temperature_c, zone.target_c)
+        return <li key={zone.name} className={`state-${s.key}`}><b>{zone.name}</b><span className="room-temp">{temp(zone.temperature_c)}</span><small>{zone.target_c !== undefined ? `Target ${temp(zone.target_c)}` : 'No target'}</small></li>
+      })}</ul>}
+      <small className="hp-foot">{stale ? 'Some values are more than an hour old; Vaillant may be unreachable.' : `From Vaillant, updated every 15 minutes${data.outdoor ? `, last at ${clock(data.outdoor.observed_at)}` : ''}.`} Monitoring only: lifnaEnergy doesn’t change your heating.</small>
     </section>
+    {data.temperatures && <section className="card" aria-label="Temperature through the day">
+      <h3>Last 24 hours</h3>
+      <TemperatureChart data={data.temperatures} />
+    </section>}
     <section className="card hp-today" aria-label="Heat pump today">
       <h3>Today</h3>
       <div className="hp-tiles">
+        <Tile label="Cost" value={costText(today.cost_gbp, today.unpriced_kwh)} detail={today.unpriced_kwh > 0 && data.pricing ? data.pricing.message : 'At your Octopus rates'} />
+        <Tile label="Efficiency (COP)" value={today.cop === null ? '—' : today.cop.toFixed(1)} detail={today.cop === null ? undefined : `${today.cop.toFixed(1)} kWh of heat per kWh used`} />
         <Tile label="Electricity used" value={kwh(today.electric_kwh)} />
         <Tile label="Heat delivered" value={kwh(today.heat_kwh)} />
-        <Tile label="Efficiency (COP)" value={today.cop === null ? '—' : today.cop.toFixed(1)} detail={today.cop === null ? undefined : `${today.cop.toFixed(1)} kWh of heat per kWh of electricity`} />
-        <Tile label="Cost" value={costText(today.cost_gbp, today.unpriced_kwh)} detail={today.unpriced_kwh > 0 && data.pricing ? data.pricing.message : 'At your Octopus import rates'} />
       </div>
-      {today.modes.length > 0 && <p>{today.modes.map(mode => `${mode.mode}: ${mode.electric_kwh.toFixed(1)} kWh used, ${mode.heat_kwh.toFixed(1)} kWh heat`).join(' · ')}</p>}
-      <small>Vaillant reports energy hourly and a few hours behind{data.energy_through ? `; figures run to ${clock(data.energy_through)}` : ''}. Efficiency and heat are Vaillant's own estimates.</small>
+      {today.modes.length > 0 && <div className="mode-chips">{today.modes.map(mode => <span key={mode.mode} className="today-chip"><small>{mode.mode}</small><b>{mode.electric_kwh.toFixed(1)} kWh</b></span>)}</div>}
+      <small>Vaillant reports energy hourly and a few hours behind{data.energy_through ? `; figures run to ${clock(data.energy_through)}` : ''}. Efficiency and heat are Vaillant’s own estimates.</small>
+    </section>
+    <section className="card hp-week" aria-label="Heat pump last 7 days">
+      <div className="hp-week-head"><h3>Last 7 days</h3>{week.length > 0 && <p><b>{money(weekCost)}</b> · COP {weekCop === null ? '—' : weekCop.toFixed(1)} · {weekElectric.toFixed(0)} kWh used</p>}</div>
+      <WeekBars days={data.days} />
+      <Disclosure title="See the table" hint="Electricity, heat, COP and cost for each day."><table className="plugin-readings hp-days"><thead><tr><th scope="col">Day</th><th scope="col">Electricity</th><th scope="col">Heat</th><th scope="col">COP</th><th scope="col">Cost</th></tr></thead>
+        <tbody>{data.days.map(day => <tr key={day.date}><th scope="row">{weekday(day.date)}</th><td>{kwh(day.electric_kwh)}</td><td>{kwh(day.heat_kwh)}</td><td>{day.cop === null ? '—' : day.cop.toFixed(1)}</td><td>{day.electric_kwh === null ? '—' : costText(day.cost_gbp, day.unpriced_kwh)}</td></tr>)}</tbody>
+      </table></Disclosure>
+      <small>Days before the heat pump was connected show —. <RouteLink href="/costs">Heat pump cost by period on Costs →</RouteLink></small>
     </section>
     {data.seasonal && <SeasonalCop seasonal={data.seasonal} />}
-    <section className="card" aria-label="Heat pump last 7 days">
-      <h3>Last 7 days</h3>
-      <table className="plugin-readings hp-days"><thead><tr><th scope="col">Day</th><th scope="col">Electricity</th><th scope="col">Heat</th><th scope="col">COP</th><th scope="col">Cost</th></tr></thead>
-        <tbody>{data.days.map(day => <tr key={day.date}><th scope="row">{weekday(day.date)}</th><td>{kwh(day.electric_kwh)}</td><td>{kwh(day.heat_kwh)}</td><td>{day.cop === null ? '—' : day.cop.toFixed(1)}</td><td>{day.electric_kwh === null ? '—' : costText(day.cost_gbp, day.unpriced_kwh)}</td></tr>)}</tbody>
-      </table>
-      <small>Days before the heat pump was connected show —. <RouteLink href="/costs">See heat pump cost by period on Costs →</RouteLink></small>
-    </section>
   </>
 }
 

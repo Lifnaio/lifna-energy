@@ -187,7 +187,26 @@ def summary(household_id: int, now: datetime | None = None, days: int = 7, store
         "days": daily,
         "energy_through": last_energy.isoformat() if last_energy else None,
         "pricing": _explain(pricer) if any(day["unpriced_kwh"] for day in daily) else None,
+        "temperatures": temperatures(household_id, now, store),
     }
+
+
+TEMPERATURE_SERIES = {"room_temp_c": "inside", "room_setpoint_c": "target", "outdoor_temp_c": "outdoor"}
+
+
+def temperatures(household_id: int, now: datetime, store: PluginStore, hours: int = 24) -> dict:
+    """Inside (average of rooms), target and outdoor temperature over the last day, in 15-minute steps."""
+    start = now - timedelta(hours=hours)
+    rows = store.readings_between(household_id, TEMPERATURE_SERIES, start, now)
+    buckets: dict[tuple[str, datetime], list[float]] = defaultdict(list)
+    for row in rows:
+        at = row["observed_at"].replace(second=0, microsecond=0)
+        at = at - timedelta(minutes=at.minute % 15)
+        buckets[(TEMPERATURE_SERIES[row["metric"]], at)].append(row["value"])
+    points: dict[datetime, dict] = {}
+    for (series, at), values in sorted(buckets.items(), key=lambda item: item[0][1]):
+        points.setdefault(at, {"at": at.isoformat()})[series] = round(sum(values) / len(values), 2)
+    return {"from": start.isoformat(), "to": now.isoformat(), "points": [points[at] for at in sorted(points)]}
 
 
 def seasonal(household_id: int, now: datetime, store: PluginStore) -> dict | None:
