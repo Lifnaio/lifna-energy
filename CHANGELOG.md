@@ -6,6 +6,17 @@ All notable changes are documented here.
 
 ### Added
 
+- Battery control (off by default): with `ALLOW_LIVE_COMMANDS=true` on the server
+  and the switch on the Comfort page, the planner sets the GivEnergy charge slot
+  and target for the next cheap window and exports in Octopus saving events.
+  lifnaEnergy in Home Assistant fetches the commands, writes them to GivTCP, reads
+  them back and reports; it saves the inverter settings first for one-tap restore,
+  and pauses if the settings were changed outside lifnaEnergy. Home Assistant
+  add-on 0.1.7 adds the command channel and an optional GivTCP REST API key.
+- Comfort page: comfort target and a half-hourly plan for the next 24 hours in
+  practice mode, with reasons, a cost against a baseline and the commands it
+  would send.
+
 - Home page: **Energy through the day** graph of GivEnergy solar, home use, grid,
   battery power and battery charge in five-minute steps, with the inverter's day
   totals and previous/next day and date picking for past days.

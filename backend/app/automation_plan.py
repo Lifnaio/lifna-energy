@@ -263,8 +263,20 @@ def gather(household_id: int, weather_source, now: datetime | None = None, sessi
                       hot_water_connected=bool(hot_water), notes=tuple(notes))
 
 
-def plan_for(household_id: int, weather_source, now: datetime | None = None) -> dict:
-    return build_plan(gather(household_id, weather_source, now))
+def plan_for(household_id: int, weather_source, now: datetime | None = None, sessions=SessionLocal) -> dict:
+    plan = build_plan(gather(household_id, weather_source, now, sessions))
+    if not plan.get("available"):
+        return plan
+    from . import control
+    gate = control.gate(household_id, now, sessions)
+    plan["control"] = {"battery": "live" if gate["open"] else "practice", "reason": gate["reason"]}
+    if gate["open"]:
+        plan["message"] = ("Battery control is on: lifnaEnergy sets the GivEnergy charge slot and exports in saving events. "
+                           "Heating and hot water are still in practice mode and nothing is sent to the heat pump.")
+        for item in plan["would_send"]:
+            if item["device"].startswith("givenergy"):
+                item["state"] = "live"
+    return plan
 
 
 # Logging: one compact line per half-hour, kept for a month, to compare plans with what happened.
@@ -293,14 +305,15 @@ def prune_log(household_id: int, now: datetime, sessions=SessionLocal) -> None:
 
 def households_with_settings(sessions=SessionLocal) -> list[int]:
     with sessions() as db:
-        keys = db.scalars(select(SettingRecord.key).where(SettingRecord.key.like("comfort:%"))).all()
-    out = []
+        keys = db.scalars(select(SettingRecord.key).where(
+            SettingRecord.key.like("comfort:%") | SettingRecord.key.like("control:%"))).all()
+    out = set()
     for key in keys:
         try:
-            out.append(int(key.split(":", 1)[1]))
+            out.add(int(key.split(":", 1)[1]))
         except ValueError:
             continue
-    return out
+    return sorted(out)
 
 
 async def planner_loop(stop, weather_for) -> None:
@@ -311,7 +324,10 @@ async def planner_loop(stop, weather_for) -> None:
         now = datetime.now(timezone.utc)
         for household_id in households_with_settings():
             try:
-                log_plan(household_id, plan_for(household_id, weather_for(household_id), now))
+                plan = plan_for(household_id, weather_for(household_id), now)
+                log_plan(household_id, plan)
+                from . import control
+                control.sync_battery(household_id, plan, now)
                 prune_log(household_id, now)
             except Exception:  # noqa: BLE001 - one household must not stop the others
                 logger.exception("practice plan failed for a household")

@@ -67,6 +67,21 @@
 .plan-timeline, .plan-table-wrap { max-width: 100%; overflow-x: auto; }
 .plan-fields { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
 .plan-fields select, .plan-fields input { min-width: 0; width: 100%; box-sizing: border-box; }
+.battery-control { margin-bottom: 18px; }
+.practice-pill.live { background: #dcfce7; color: #166534; }
+.gate-checks { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; font-size: .9rem; }
+.gate-checks li { display: flex; gap: 8px; }
+.gate-checks li.ok span { color: #047857; font-weight: 800; }
+.gate-checks li.no { color: var(--lifna-muted, #64748b); }
+.control-enable { display: grid; gap: 10px; justify-items: start; }
+.control-enable .check { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; line-height: 1.4; }
+.command-log { list-style: none; padding: 0; margin: 0; }
+.command-log li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--lifna-border, #e2e8f0); }
+.command-log li span { font-size: .85rem; font-weight: 700; color: var(--lifna-muted, #64748b); }
+.command-log li.state-acknowledged span { color: #047857; }
+.command-log li.state-failed span, .command-log li.state-manual_change span { color: #b91c1c; }
+.command-log small { color: var(--lifna-muted, #64748b); }
+.battery-control .inline-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
 /* ---------- Comfort target form (modern) ---------- */
 .comfort-targets .target-stepper { justify-content: center; gap: 22px; margin: 6px 0 18px; padding: 14px; border-radius: 18px; background: rgb(15 23 42 / .03); }

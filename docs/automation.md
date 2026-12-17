@@ -50,6 +50,36 @@ issue (GivEnergy charge slot and force export, Vaillant quick veto and hot water
 boost). Each passes `validate_command` in Simulate mode, which can only answer
 "simulated".
 
+## Battery control
+
+The first real control. It is off until all of these hold (`backend/app/control.py`):
+
+1. the server allows it: `ALLOW_LIVE_COMMANDS=true` in the hosting environment;
+2. the household turns it on in the Battery control card on the Comfort page, ticking a confirmation;
+3. it isn't paused, by the household or automatically after a change made outside lifnaEnergy;
+4. lifnaEnergy in Home Assistant is paired and checked in within 5 minutes, and the battery reading is under 10 minutes old.
+
+Every half-hour the planner's next grid charge window becomes one command
+(GivEnergy charge slot 1 and charge target), and each Octopus saving event you
+added becomes a force-export command due at its start. Commands are stored
+before they are sent, each with an idempotency key and an expiry, and a newer
+charge slot replaces one not yet sent. A charge window that is already running
+is left alone.
+
+The cloud never connects into the home. lifnaEnergy in Home Assistant asks
+`POST /api/v1/home-sync/commands/next` every minute with its pairing code (the
+gate is checked again there), writes each command to GivTCP's REST service on
+the home network (`backend/app/givtcp_control.py`), reads the settings back
+from `/getCache` and reports `acknowledged`, `not_confirmed` or `failed`.
+
+- **Snapshot**: before the first write the add-on saves the current charge slot, target, schedule and reserve and sends them to the cloud. "Restore the battery settings" puts them back.
+- **A manual change wins**: each charge-slot command carries what lifnaEnergy last set. If the inverter shows something else (changed in the GivEnergy app, say), nothing is written and battery control pauses until you resume it.
+- **Bounds** are checked again in the add-on: slot times on the half-hour, charge 4–100%, export at most 6 hours. Only local network addresses are used.
+- **GivTCP REST API key**: if GivTCP has one set, enter it in the add-on's options (`givtcp_api_key`).
+- Pause, turn off and restore are on the same card, with the last commands and their results.
+
+Heating and hot water stay in practice mode.
+
 ## Safe path to real control
 
 Each step is its own pull request and needs the household's go-ahead in the app.
@@ -62,7 +92,7 @@ Each step is its own pull request and needs the household's go-ahead in the app.
    `ALLOW_LIVE_COMMANDS=true` on the server **and** a per-device switch in the
    app. A global pause; a manual change in a vendor app wins and pauses that
    device until the command expires. Controls only for the operator's own household.
-3. **Battery first (GivEnergy via GivTCP).** The most reversible control and
+3. **Battery first (GivEnergy via GivTCP)** (shipped, above). The most reversible control and
    the biggest saving. Needs a command channel in the Home Assistant add-on: the
    add-on polls the cloud for queued commands (outbound only, nothing exposed),
    writes them to GivTCP (charge slot, target SoC, force export, reserve), reads
