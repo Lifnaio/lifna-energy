@@ -112,7 +112,7 @@ class WeatherIntegration:
 
     def current(self) -> dict[str, Any]:
         if not self.configured:
-            return {"provider": self.name, "connected": False, "state": "not_configured", "message": "Add WEATHER_LATITUDE and WEATHER_LONGITUDE to private server configuration."}
+            return {"provider": self.name, "connected": False, "state": "not_configured", "message": "Set your home location in setup to get the weather forecast."}
         if not -90 <= self.latitude <= 90 or not -180 <= self.longitude <= 180:
             return {"provider": self.name, "connected": False, "state": "invalid_configuration", "message": "Weather coordinates are outside valid bounds."}
         place = (round(self.latitude, 3), round(self.longitude, 3))

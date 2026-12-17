@@ -11,7 +11,7 @@ export function EnergyOverview({data}:{data:any}){
  const perDay=(v:number|null)=>v!==null&&c.days?`${money(v/c.days)} per day`:'Daily average unavailable'
  return <div className="energy-overview" aria-label="Cost summary">
  <section className="card overview-metric net-highlight"><h3>Net energy cost <span title="Import + standing charges − export income">ⓘ</span></h3><strong>{money(c.net)}</strong><small className="metric-comparison">{change(c.net,p.net,complete)}</small><b>{perDay(c.net)}</b>{data.costs.payment_method_needed?<small><RouteLink href="/settings/integrations/octopus">Choose your payment method</RouteLink> to price your usage.</small>:<small>{c.net===null?'Waiting for priced usage':data.costs.complete?'Estimated · complete received data':'Estimated · partial subtotal'}</small>}</section>
- <section className="card overview-metric"><h3>Import cost</h3><strong>{money(c.import)}</strong><b>{perDay(c.import)}</b><small>{money(c.standing)} standing charges separately</small></section>
+ <section className="card overview-metric"><h3>Import cost</h3><strong>{money(c.import)}</strong><b>{perDay(c.import)}</b><small>{c.standing==null?'Standing charge not priced yet':`Plus ${money(c.standing)} standing charge`}</small></section>
  <section className="card overview-metric"><h3>Export income</h3><strong>{c.export===null?exportState(data.costs).value:money(-c.export)}</strong><small>{c.export===null?exportState(data.costs).detail:'Reduces your cost'}</small><b>{perDay(c.export)}</b></section>
  <section className="card overview-metric forecast-highlight"><h3><a href="#tomorrow">Tomorrow’s estimated cost <span aria-hidden="true">›</span></a></h3><strong>{money(price?.available?Number(price.estimate_gbp):null)}</strong><small>{data.insights?.available?`${Number(data.insights.forecast_kwh).toFixed(1)} kWh expected`:'More history needed'}</small><small>Import incl. standing · before export</small></section>
  </div>
@@ -41,27 +41,27 @@ export function EnergyCostChart({current,previous,compare,onCompare,group,onGrou
  {(rows.length<12||i%Math.ceil(rows.length/10)===0)&&<text x={x} y="258" textAnchor="middle">{r.date.slice(5)}</text>}</g>})}
  <line data-zero-axis="true" x1="65" x2="725" y1={y(0)} y2={y(0)} stroke="#cbd5e1" strokeWidth="1.5" pointerEvents="none"/>
  {visible.net&&rows.map((r,i)=>i>0&&r.net!==null&&rows[i-1].net!==null?<line key={'net-'+r.date} x1={65+step*(i-.5)} y1={y(rows[i-1].net!)} x2={65+step*(i+.5)} y2={y(r.net)} stroke={colors.net} strokeWidth="2" pointerEvents="none"/>:null)}</svg></div>}
- <p className="chart-note" aria-live="polite">{active?`${active.date} · Import ${money(active.import)} · Standing ${money(active.standing)} · Export ${money(active.export)} · Net ${money(active.net)}`:'Select a bar for values. Hollow dots compare equivalent positions in the previous period.'}</p>
- <p className="chart-note">Amber marks partial data. Missing prices are not zero. All figures are reconstructed estimates, not your bill.</p>
- <Disclosure title="View chart values" hint="Accessible table of selected and previous period totals."><div className="cost-table"><table><thead><tr><th>Period</th><th>Import</th><th>Standing</th><th>Export income</th><th>Net</th>{compare&&<th>Previous net</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={r.date}><th>{r.date}{r.partial?' · partial':''}</th><td>{money(r.import)}</td><td>{money(r.standing)}</td><td>{money(r.export)}</td><td>{money(r.net)}</td>{compare&&<td>{money(prior[i]?.net??null)}</td>}</tr>)}</tbody></table></div></Disclosure></section>
+ <p className="chart-note" aria-live="polite">{active?`${active.date} · Import ${money(active.import)} · Standing ${money(active.standing)} · Export ${money(active.export)} · Net ${money(active.net)}`:'Tap a bar to see its values.'}</p>
+ <p className="chart-note">Amber bars are missing some readings or prices. Figures are estimates from your meter and may differ slightly from your bill.</p>
+ <Disclosure title="View chart values" hint="See the numbers as a table."><div className="cost-table"><table><thead><tr><th>Period</th><th>Import</th><th>Standing</th><th>Export income</th><th>Net</th>{compare&&<th>Previous net</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={r.date}><th>{r.date}{r.partial?' · partial':''}</th><td>{money(r.import)}</td><td>{money(r.standing)}</td><td>{money(r.export)}</td><td>{money(r.net)}</td>{compare&&<td>{money(prior[i]?.net??null)}</td>}</tr>)}</tbody></table></div></Disclosure></section>
 }
 export function CostsAndForecast({data}:{data:any}){
  const c=metrics(data.costs),p=metrics(data.comparison),complete=data.costs.complete&&data.comparison.complete
- return <div className="costs-forecast-grid"><section className="card"><h3>Period comparison</h3><p className="chart-note">Equivalent elapsed periods · {c.days} vs {p.days} calendar days</p><p className="chart-note">Previous: {new Date(data.comparison.from).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}–{new Date(new Date(data.comparison.to).getTime()-1).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}</p><div className="cost-table"><table><thead><tr><th>Cost</th><th>Selected</th><th>Previous</th><th>Change</th></tr></thead><tbody>{(['import','standing','export','net','average'] as const).map(k=><tr key={k}><th>{{import:'Import',standing:'Standing charges',export:'Export income',net:'Net cost',average:'Average / day'}[k]}</th><td>{money(c[k])}</td><td>{money(p[k])}</td><td>{change(c[k],p[k],complete)}</td></tr>)}</tbody></table></div>{!complete&&<p className="chart-note">Partial subtotals shown. Changes are withheld until both periods are complete.</p>}</section><DemandInsights value={data.insights}/></div>
+ return <div className="costs-forecast-grid"><section className="card"><h3>Period comparison</h3><p className="chart-note">Same length of time · {c.days} vs {p.days} days</p><p className="chart-note">Previous: {new Date(data.comparison.from).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}–{new Date(new Date(data.comparison.to).getTime()-1).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}</p><div className="cost-table"><table><thead><tr><th>Cost</th><th>Selected</th><th>Previous</th><th>Change</th></tr></thead><tbody>{(['import','standing','export','net','average'] as const).map(k=><tr key={k}><th>{{import:'Import',standing:'Standing charges',export:'Export income',net:'Net cost',average:'Average / day'}[k]}</th><td>{money(c[k])}</td><td>{money(p[k])}</td><td>{change(c[k],p[k],complete)}</td></tr>)}</tbody></table></div>{!complete&&<p className="chart-note">Some readings are still to arrive, so changes show once both periods are complete.</p>}</section><DemandInsights value={data.insights}/></div>
 }
 const evValue=(p:any)=>p?.quality!=='estimate'?'Unavailable':p.cost_gbp!=null?money(Number(p.cost_gbp)):`${Number(p.kwh).toFixed(1)} kWh`
 const evDetail=(p:any)=>p?.quality!=='estimate'?'No meter readings for this period yet':p.cost_gbp!=null?`${Number(p.kwh).toFixed(1)} kWh charged`:'Price awaiting Octopus rates'
 const kwh=(v:unknown)=>v==null?'—':`${Number(v).toFixed(1)} kWh`
 /** Heat pump card: metered heat pump electricity priced at the import rate (part of whole-home import). */
 export function heatPumpSource(hp:any):[string,string]{
- if(!hp?.connected)return ['Unavailable','No heat pump energy readings']
+ if(!hp?.connected)return ['—','No heat pump energy readings']
  const detail=`${kwh(hp.electric_kwh)}${hp.cop!=null?` · COP ${Number(hp.cop).toFixed(1)}`:''}`
  if(hp.cost_gbp==null)return ['Unpriced',`${detail} · Octopus rates needed`]
  return [money(hp.cost_gbp)+(Number(hp.unpriced_kwh)>0?' +':''),detail]
 }
 /** Solar card: self-used solar valued at the import price it avoided. */
 export function solarSource(solar:any):[string,string]{
- if(!solar?.connected)return ['Unavailable','Connect GivEnergy for solar readings']
+ if(!solar?.connected)return ['—','Connect GivEnergy for solar readings']
  const detail=`${kwh(solar.self_used_kwh)} of ${kwh(solar.generated_kwh)} used at home`
  if(solar.avoided_gbp==null)return ['Unpriced',`${detail} · Octopus rates needed`]
  return [money(solar.avoided_gbp)+(Number(solar.unpriced_kwh)>0?' +':''),detail]
@@ -72,15 +72,15 @@ export function SourceInsights({cost,ev,sources}:{cost:any;ev?:any;sources?:any}
  const [hpValue,hpDetail]=sources?heatPumpSource(hp):['Checking…','']
  const [solarValue,solarDetail]=sources?solarSource(solar):['Checking…','']
  const insights:[string,string,string,boolean][]=[
-  ['Heat pump',hp?.connected?`${kwh(hp.electric_kwh)} electricity → ${kwh(hp.heat_kwh)} heat${hp.cop!=null?` · COP ${Number(hp.cop).toFixed(1)}`:''}.`:'Dedicated electricity and heat-output telemetry are needed for running costs and COP.',hp?.connected?'Measured':'Telemetry unavailable',!!hp?.connected],
-  ['Solar',solar?.connected?`${kwh(solar.generated_kwh)} generated, ${kwh(solar.self_used_kwh)} used at home${solar.self_use_pct!=null?` (${solar.self_use_pct}%)`:''}, ${kwh(solar.exported_kwh)} exported. Solar savings are not export income.`:'Generation and household consumption telemetry are needed for self-consumption and avoided-cost estimates. Solar savings are not export income.',solar?.connected?'Measured':'Telemetry unavailable',!!solar?.connected],
-  ['Battery',solar?.connected?`${kwh(solar.battery_charged_kwh)} charged, ${kwh(solar.battery_discharged_kwh)} discharged. Savings need energy-origin data and are not estimated yet.`:'Time-aligned charging, discharge and energy-origin data are needed to estimate savings.',solar?.connected?'Measured':'Telemetry unavailable',!!solar?.connected],
+  ['Heat pump',hp?.connected?`${kwh(hp.electric_kwh)} electricity → ${kwh(hp.heat_kwh)} heat${hp.cop!=null?` · COP ${Number(hp.cop).toFixed(1)}`:''}.`:'Connect your heat pump to see what it costs to run and how efficiently it works.',hp?.connected?'Measured':'Not connected',!!hp?.connected],
+  ['Solar',solar?.connected?`${kwh(solar.generated_kwh)} generated, ${kwh(solar.self_used_kwh)} used at home${solar.self_use_pct!=null?` (${solar.self_use_pct}%)`:''}, ${kwh(solar.exported_kwh)} exported. Solar savings are not export income.`:'Connect GivEnergy to see how much solar you use yourself and what it saves.',solar?.connected?'Measured':'Not connected',!!solar?.connected],
+  ['Battery',solar?.connected?`${kwh(solar.battery_charged_kwh)} charged, ${kwh(solar.battery_discharged_kwh)} discharged. Savings need energy-origin data and are not estimated yet.`:'Time-aligned charging, discharge and energy-origin data are needed to estimate savings.',solar?.connected?'Measured':'Not connected',!!solar?.connected],
  ]
- return <><section className="card source-panel"><h3>Cost by source <span className="muted">(selected period)</span></h3><p>Metered electricity costs and separately attributed system activity.</p><div className="source-grid">{[
+ return <><section className="card source-panel"><h3>Cost by source <span className="muted">(selected period)</span></h3><p>Where your electricity money goes.</p><div className="source-grid">{[
  ['home','Whole home',money(m.import),cost.import_kwh==null?'Energy unavailable':`${cost.import_kwh} kWh`,'Includes any heat pump and EV use'],
  ['heating','Heat pump',hpValue,hpDetail,'Part of whole-home import, not an extra charge'],
- ['car','EV charging',evValue(ev?.current),evDetail(ev?.current),'Estimated from your meter · included in whole-home import'],
- ['solar','Solar (self-used)',solarValue,solarDetail,'Avoided import, not a bill credit'],
+ ['car','EV charging',evValue(ev?.current),evDetail(ev?.current),'Estimated · already part of whole home'],
+ ['solar','Solar (self-used)',solarValue,solarDetail,'Saved by not buying from the grid'],
  ['grid-export','Export income',m.export===null?exportState(cost).value:money(-m.export),exportState(cost).detail,'Already deducted from net cost'],
  ].map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><img src={'ui/icons/'+icon+'.svg'} alt=""/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive: the heat pump and EV charging are part of whole-home import, and solar's value is import it avoided at each half-hour's price. A + means some energy had no price yet. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
  <div className="chart-heading"><div><h3>Device and system insights</h3><p>Performance and data availability for connected systems.</p></div><RouteLink href="/settings/integrations">Manage integrations →</RouteLink></div><div className="system-insights">{insights.map(([name,hint,label,ok])=><article key={name}><h4>{name}</h4><span className={'system-status'+(ok?' connection-ok':'')}>{label}</span><p>{hint}</p></article>)}<EvSummary value={ev}/></div></section></>

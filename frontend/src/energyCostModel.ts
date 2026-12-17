@@ -1,5 +1,5 @@
 /** Display model only: supplier accounting stays on the server. Null is never zero. */
-export const money=(value:number|null)=>value===null?'Unavailable':new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(value)
+export const money=(value:number|null)=>value===null?'—':new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(value)
 export function periodDays(s:any):number{
  if(!s?.from||!s?.to)return 0
  const local=(v:string)=>new Date(v).toLocaleDateString('sv-SE',{timeZone:'Europe/London'})

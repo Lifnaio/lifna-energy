@@ -54,7 +54,7 @@ it('retains a custom historical range and navigates previous periods through the
  await act(async()=>root.render(<OctopusCosts/>))
  expect([...host.querySelectorAll<HTMLInputElement>('input[type=date]')].map(i=>i.value)).toEqual(['2026-02-01','2026-03-31'])
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Month')!.click())
- await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='← Previous period')!.click())
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Previous period')!.click())
  expect(new URL(location.href).searchParams.get('date')).toBe('2026-02-28')
  expect(new URL(location.href).searchParams.get('period')).toBe('month')
  await act(async()=>root.unmount())

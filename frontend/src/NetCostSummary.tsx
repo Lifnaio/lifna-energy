@@ -1,6 +1,6 @@
 import {Disclosure} from './Disclosure'
 import {metrics} from './energyCostModel'
-const money=(value:string|null|undefined)=>value==null?'Unavailable':new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(Number(value))
+const money=(value:string|null|undefined)=>value==null?'—':new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(Number(value))
 
 export function NetCostSummary({current,previous}:{current:any;previous:any}){
  return <section className="card" aria-label="Net electricity cost"><h3>Cost after export income</h3><p>Import cost + standing charges − export income. Estimated, not your supplier bill.</p><div className="chart-totals">
