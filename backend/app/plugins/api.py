@@ -93,7 +93,10 @@ def list_plugins(lifna_session: str | None = Cookie(default=None)) -> dict:
     registry = plugin_registry()
     return {"plugins": [describe(account.id, loaded) for loaded in registry.all()],
             "unavailable": [{"entry_point": error.entry_point, "package": error.distribution, "reason": error.reason}
-                            for error in registry.errors]}
+                            for error in registry.errors],
+            # Installed on this server but not listed in ENABLED_PLUGINS.
+            "installed_not_enabled": sorted(registry.available - {loaded.manifest.id for loaded in registry.all()}
+                                            - {error.entry_point for error in registry.errors})}
 
 
 @router.put("/{plugin_id}")

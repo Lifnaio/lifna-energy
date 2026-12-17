@@ -125,7 +125,9 @@ class LoaderTests(unittest.TestCase):
 
     def test_empty_setting_loads_nothing_and_star_loads_all(self):
         points = [entry_point("org.example.meter", "FakePlugin")]
-        self.assertEqual(PluginRegistry().load("", points).all(), [])
+        empty = PluginRegistry().load("", points)
+        self.assertEqual(empty.all(), [])
+        self.assertEqual(empty.available, {"org.example.meter"})
         self.assertEqual(len(PluginRegistry().load("*", points).all()), 1)
 
     def test_invalid_plugins_are_reported_not_loaded(self):

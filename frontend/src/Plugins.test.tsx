@@ -16,12 +16,12 @@ function setValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-async function render(server: { plugin: LoadedPlugin | null }) {
+async function render(server: { plugin: LoadedPlugin | null; installed?: boolean }) {
   const calls: { path: string; method: string; body: any }[] = []
   const fetch = vi.fn().mockImplementation(async (path: string, options: any = {}) => {
     const method = options.method ?? 'GET'; const body = options.body ? JSON.parse(options.body) : undefined
     calls.push({ path, method, body })
-    if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: [] }) }
+    if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: [], installed_not_enabled: server.installed ? ['org.lifnaenergy.vaillant'] : [] }) }
     if (path.endsWith('/credentials')) { server.plugin = { ...server.plugin!, credentials_saved: { username: 't', password: 't' } }; return { ok: true, status: 200, json: async () => ({}) } }
     if (path.endsWith('/readings')) return { ok: true, status: 200, json: async () => ({ readings: [{ device_id: 's:zone:0', metric: 'room_temp_c', value: 20.46, observed_at: '2026-12-17T15:00:00+00:00', quality: 'measured' }] }) }
     if (method === 'PUT') { server.plugin = { ...server.plugin!, enabled: body.enabled ?? server.plugin!.enabled, config: body.config ?? server.plugin!.config, job_state: [{ job: 'live', next_run: 0, running: false, failures: 0, last_success: null, last_error: null }] }; return { ok: true, status: 200, json: async () => server.plugin } }
@@ -60,9 +60,16 @@ it('keeps saved credentials when fields are left blank', async () => {
   await act(async () => root.unmount())
 })
 
-it('explains when the plugin is not turned on for the server', async () => {
-  const { host, root } = await render({ plugin: null })
+it('asks the operator to enable an installed plugin', async () => {
+  const { host, root } = await render({ plugin: null, installed: true })
   expect(host.textContent).toContain('ENABLED_PLUGINS')
+  await act(async () => root.unmount())
+})
+
+it('says a planned integration is not available yet rather than asking to enable it', async () => {
+  const { host, root } = await render({ plugin: null })
+  expect(host.textContent).toContain('planned but not available yet')
+  expect(host.textContent).not.toContain('ENABLED_PLUGINS')
   await act(async () => root.unmount())
 })
 
