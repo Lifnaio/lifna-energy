@@ -7,6 +7,7 @@ import random
 import threading
 import time
 from functools import wraps
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from sqlalchemy import select
@@ -267,6 +268,7 @@ def sync_dispatch(household,owner):
     device=autofill(store).get('device_id')
     if not device or device not in {d['id'] for d in devices}: return
     store.heartbeat('dispatch',owner)
+    sync_completed_dispatches(store,gql,saved['account_number'])
     data,errors=gql.query(DISPATCHES,{'device':device})
     # Never interpret a failed/partial operation as cancellation.
     if errors or data.get('flexPlannedDispatches') is None:
@@ -279,6 +281,28 @@ def sync_dispatch(household,owner):
     if previous.get('slots')!=slots:
         store.put('dispatch_snapshot',snapshot,key=utc(now))
         publish_plan(household,'dispatch_changed')
+
+def sync_completed_dispatches(store,gql,account):
+    """Keep the smart-charge slots Octopus reports as run. Failures leave stored slots as they are."""
+    from .queries import COMPLETED_DISPATCHES
+    try:
+        data,errors=gql.query(COMPLETED_DISPATCHES,{'account':account})
+    except ProviderError as error:
+        if error.code=='rate_limited': raise
+        return
+    rows=(data or {}).get('completedDispatches')
+    if errors or not isinstance(rows,list): return
+    slots={s['start']:s for s in store.get('dispatch_completed',default={}).get('slots',[])}
+    for row in rows:
+        try:
+            begin,finish=instant(row['start']),instant(row['end'])
+        except (KeyError,TypeError,ValueError):continue
+        if finish<=begin: continue
+        try: delta=str(abs(Decimal(str(row['delta'])))) if row.get('delta') is not None else None
+        except InvalidOperation: delta=None
+        slots[utc(begin)]={'start':utc(begin),'end':utc(finish),'delta_kwh':delta,'quality':'completed'}
+    kept=sorted(slots.values(),key=lambda s:s['start'])[-2000:]
+    store.put('dispatch_completed',{'slots':kept,'updated_at':utc(datetime.now(timezone.utc))})
 
 def publish_plan(household,reason):
     """Replace the observation plan atomically; no command executor is invoked."""
@@ -321,14 +345,24 @@ def overview(household,period='today',date=None,from_date=None):
     cheap=min(future,key=lambda r:(float(r['rate_pence']),r['start'])) if future and len(current)==1 else None
     from .tariff_details import tariff_details
     from .ev import summary as ev_summary
-    return {'costs':summary,'comparison':comparison,'ev':ev_summary(store,summary,comparison,connected=bool(credentials(household))),'history':report(store),'insights':analysis,'status':status(household),'tariff':{'unit_rate_pence':float(current[0]) if len(current)==1 else None,'standing_charge_pence':float(sum(standing)) if standing else None,'published_rates':published,'next_lowest_published':cheap,'message':'Published meter-rate estimate; confirm payment method and day/night hours in Settings where needed. Smart-charging allocation and bonus eligibility may differ.','policy_version':VERSION},
+    from .usage import ev_period, dispatch_windows
+    windows=dispatch_windows(stored_dispatches(store))
+    month_start,month_end=bounds('month',date)
+    estimate={'current':ev_period(points,readings,rates,config,start,end,windows,summary['chart'],summary['chart_granularity']),
+              'previous':ev_period(points,readings,rates,config,before_start,before_end,windows,comparison['chart'],comparison['chart_granularity']),
+              'monthly':ev_period(points,readings,rates,config,month_start,month_end,windows)}
+    return {'costs':summary,'comparison':comparison,'ev':ev_summary(store,summary,comparison,connected=bool(credentials(household)),estimate=estimate),'history':report(store),'insights':analysis,'status':status(household),'tariff':{'unit_rate_pence':float(current[0]) if len(current)==1 else None,'standing_charge_pence':float(sum(standing)) if standing else None,'published_rates':published,'next_lowest_published':cheap,'message':'Published meter-rate estimate; confirm payment method and day/night hours in Settings where needed. Smart-charging allocation and bonus eligibility may differ.','policy_version':VERSION},
             'tariff_details':tariff_details(points,rates,config),
             'dispatch':store.get('dispatch',default={'state':'select_device','slots':[],'actual_status':'unknown'}),'rewards':rewards.summary(),'plan':store.get('plan',default={'message':'Connect Octopus and select your property to start observation.','mode':'observe','commands':[]})}
+
+def stored_dispatches(store):
+    """Planned slot snapshots plus completed dispatches reported by Octopus."""
+    return store.rows('dispatch_snapshot')+[store.get('dispatch',default={}),store.get('dispatch_completed',default={})]
 
 def usage_view(household,period='day',date=None,direction='import'):
     from .usage import usage, dispatch_windows
     store=Store(household);config=store.get('config',default={});points=selected_points(store.get('properties',default=[]),config)
-    dispatches=dispatch_windows(store.rows('dispatch_snapshot')+[store.get('dispatch',default={})])
+    dispatches=dispatch_windows(stored_dispatches(store))
     return usage(points,store.rows('reading'),store.rows('rate'),config,period,date,direction,dispatches=dispatches)
 
 def run_job(household,kind):

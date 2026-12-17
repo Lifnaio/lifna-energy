@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from app.domain.heating_forecast import degree_days, fit
 from app.integrations.octopus_platform.policy import instant
-from app.integrations.octopus_platform.usage import period_bounds, usage
+from app.integrations.octopus_platform.usage import ev_period, period_bounds, usage
 
 IOG = 'E-1R-INTELLI-VAR-24-10-01-A'
 POINTS = [{'mpan': 'fictional-import', 'is_export': False, 'agreements': [{'tariff_code': IOG, 'valid_from': '2026-01-01T00:00Z', 'valid_to': None}]},
@@ -100,6 +100,22 @@ class UsageTests(unittest.TestCase):
         slot = (instant('2026-12-12T15:00Z'), instant('2026-12-12T15:30Z'))
         result = usage(POINTS, rows, RATES, {}, 'day', '2026-12-12', now=NOW, dispatches=[slot])
         self.assertEqual(result['buckets'][30]['ev_kwh'], '3.4')
+
+    def test_ev_period_feeds_cost_chart_and_sessions(self):
+        history = []
+        for back in range(1, 10):
+            day = (datetime(2026, 12, 12) - timedelta(days=back)).date().isoformat()
+            history += day_of_readings(day)
+        rows = history + day_of_readings(ev_slots=(0, 1, 2, 30))
+        start, end = instant('2026-12-12T00:00Z'), instant('2026-12-13T00:00Z')
+        chart = [{'start': '2026-12-12', 'label': '12 Dec', 'slot': 0, 'expected': 48, 'received': 48}]
+        result = ev_period(POINTS, rows, RATES, {}, start, end, (), chart, 'day')
+        self.assertEqual(Decimal(result['kwh']), Decimal('10.2'))
+        self.assertEqual(result['cost_gbp'], '0.71')
+        self.assertEqual(result['chart'][0]['import_kwh'], '10.2')
+        self.assertEqual(result['chart'][0]['segments']['off_peak']['kwh'], '10.2')
+        self.assertEqual(result['sessions'], [{'start': '2026-12-12T00:00:00+00:00', 'end': '2026-12-12T01:30:00+00:00', 'kwh': '10.2', 'cost_gbp': '0.71'}])
+        self.assertIsNone(ev_period(POINTS, [], RATES, {}, start, end))
 
     def test_future_date_rejected(self):
         with self.assertRaises(ValueError):

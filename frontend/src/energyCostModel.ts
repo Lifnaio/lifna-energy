@@ -47,3 +47,12 @@ export function deviceAllocation(source:SourceEvidence){
  const priced=rows.every(r=>r.ratePence!==null&&Number.isFinite(r.ratePence)&&r.rateStart&&r.rateEnd&&Date.parse(r.rateStart)<=Date.parse(r.start)&&Date.parse(r.rateEnd)>=Date.parse(r.end))
  return {kwh:rows.reduce((s,r)=>s+r.kwh,0),gbp:priced?rows.reduce((s,r)=>s+r.kwh*r.ratePence!/100,0):null,kind:source.kind}
 }
+
+/** Why export income has no figure, in words a household understands. */
+export function exportState(s:any):{value:string|null;detail:string}{
+ const m=metrics(s)
+ if(m.export!==null)return {value:null,detail:s?.export_kwh!=null?`${s.export_kwh} kWh`:'Reduces your cost'}
+ if(s?.export_meter===false)return {value:'No export meter',detail:'Octopus lists no export meter for this property'}
+ if(s?.export_kwh==null)return {value:'Awaiting readings',detail:'Octopus usually publishes export readings a day or two late'}
+ return {value:'Price unavailable',detail:`${s.export_kwh} kWh · export rate not published yet`}
+}

@@ -205,15 +205,18 @@ class StoreTests(unittest.TestCase):
         self.store.put('config',{'device_id':'fixture-device'})
         self.store.put('dispatch',{'slots':[{'start':'old'}]})
         self.store.schedule('dispatch');owner=self.store.claim('dispatch')
-        gql=Mock();gql.query.side_effect=[({'devices':[{'id':'fixture-device','name':'Fixture EV','deviceType':'ELECTRIC_VEHICLES'}]},[]),({'flexPlannedDispatches':[]},[])]
+        gql=Mock();gql.query.side_effect=[({'devices':[{'id':'fixture-device','name':'Fixture EV','deviceType':'ELECTRIC_VEHICLES'}]},[]),({'completedDispatches':[{'start':'2026-12-16T23:30:00+00:00','end':'2026-12-17T01:00:00+00:00','delta':'-5.25'}]},[]),({'flexPlannedDispatches':[]},[])]
         with patch.object(service,'Store',lambda _:self.store),patch.object(service,'clients',return_value=({'account_number':'fictional'},None,gql)):
             service.sync_dispatch(1,owner)
         self.assertEqual(self.store.get('dispatch')['slots'],[]);self.assertEqual(self.store.get('plan')['commands'],[])
         self.assertEqual(len(self.store.rows('dispatch_snapshot')),1)
-        gql.query.side_effect=[({'devices':[{'id':'fixture-device'}]},[]),({},['KT-CT-1113'])]
+        self.assertEqual(self.store.get('dispatch_completed')['slots'],[{'start':'2026-12-16T23:30:00+00:00','end':'2026-12-17T01:00:00+00:00','delta_kwh':'5.25','quality':'completed'}])
+        # A failed completed-dispatch query keeps what was stored.
+        gql.query.side_effect=[({'devices':[{'id':'fixture-device'}]},[]),({},['KT-CT-1113']),({},['KT-CT-1113'])]
         with patch.object(service,'Store',lambda _:self.store),patch.object(service,'clients',return_value=({'account_number':'fictional'},None,gql)):
             service.sync_dispatch(1,owner)
         self.assertEqual(self.store.get('dispatch')['state'],'unavailable');self.assertEqual(len(self.store.rows('dispatch_snapshot')),1)
+        self.assertEqual(len(self.store.get('dispatch_completed')['slots']),1)
 
     def test_rewards_are_not_confirmed_or_enrolled(self):
         result=rewards.summary();self.assertEqual(result['state'],'unsupported');self.assertIsNone(result['confirmed_gbp']);self.assertEqual(result['events'],[])
