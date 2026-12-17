@@ -90,7 +90,7 @@ class VaillantPlugin(Plugin):
         if cached and cached[0] == fingerprint:
             api = cached[1]
             expires = getattr(api, "oauth_session_expires", None)
-            if expires and expires - datetime.now(timezone.utc) < timedelta(minutes=2):
+            if expires and expires - context.now() < timedelta(minutes=2):
                 try:
                     await api.refresh_token()
                 except Exception:

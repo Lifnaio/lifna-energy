@@ -11,7 +11,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from statistics import quantiles
 
 from .fallback import fallback_rate
-from .policy import LONDON, RateIndex, agreement_at, instant, meter_rate, rate_at, utc
+from .policy import LONDON, RateIndex, agreement_at, instant, meter_rate, rate_at, same_interval, utc
 from .schedules import supplier_schedule
 
 PERIODS = ('day', 'week', 'month', 'year')
@@ -57,6 +57,7 @@ def _intervals(point, readings, rates, config, start, end):
             grouped.setdefault(at, []).append(row)
     result = []
     for at, rows in sorted(grouped.items()):
+        rows = same_interval(rows)
         # Overlapping replacement-meter readings are ambiguous; never sum them.
         if len(rows) != 1:
             continue

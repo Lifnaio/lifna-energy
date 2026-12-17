@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta, time, date, timezone
 from decimal import Decimal
 from .store import Store
-from .policy import LONDON, instant, utc, costs, agreement_at
+from .policy import LONDON, instant, utc, costs, agreement_at, same_interval
 from .discovery import selected_points
 
 
@@ -155,6 +155,7 @@ def insights(points, rows, now=None):
             for p in imports:
                 if agreement_at(p,at,at+timedelta(minutes=30)):expected.add((p['mpan'],utc(at)))
             at+=timedelta(minutes=30)
+        readings={key:same_interval(rows) for key,rows in readings.items()}
         if not expected or set(readings)!=expected or any(len(v)!=1 or instant(v[0]['end'])-instant(v[0]['start'])!=timedelta(minutes=30) for v in readings.values()):continue
         totals.append((day,sum((Decimal(v[0]['kwh']) for v in readings.values()),Decimal(0))))
     target=today+timedelta(days=1);matched=[v for d,v in totals if d.weekday()==target.weekday()]

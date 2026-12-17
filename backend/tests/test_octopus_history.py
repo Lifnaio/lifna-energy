@@ -79,7 +79,7 @@ class HistoryTests(unittest.TestCase):
         rows=self.store.rows('reading');self.assertEqual(len(rows),1)
         self.assertEqual(rows[0]['kwh'],'1.005');self.assertEqual(rows[0]['source_start'],item['interval_start'])
         self.assertIsNone(self.store.get('cursor'))
-        query=transport.pages.call_args.args[1];self.assertEqual(query['page_size'],100)
+        query=transport.pages.call_args.args[1];self.assertEqual(query['page_size'],1500)
     def test_local_custom_and_year_boundaries(self):
         start,end=bounds('custom','2026-03-29',now=instant('2026-04-02'),from_date='2026-03-29')
         self.assertEqual((end-start).total_seconds()/3600,23)
@@ -111,3 +111,17 @@ class HistoryTests(unittest.TestCase):
         self.assertTrue(value['available']);self.assertEqual(value['forecast_kwh'],'24.00')
         self.assertEqual(value['scope'],'whole_house_grid_import');self.assertNotIn('cop',value)
         self.assertFalse(history.insights([POINT],rows[:47],instant('2026-01-10'))['available'])
+    def test_second_sync_fetches_the_full_backfill_once(self):
+        from datetime import timedelta
+        self.store.put('config',{**self.store.get('config',default={}),'backfill_days':90,'overlap_days':7})
+        transport=Mock();transport.pages.return_value=iter([])
+        spans=[]
+        def pages(path,query=None,private=True):
+            if 'consumption' in path: spans.append((instant(query['period_to'])-instant(query['period_from'])).days)
+            return iter([])
+        transport.pages.side_effect=pages
+        self.store.schedule('meter');owner=self.store.claim('meter')
+        with patch.object(service,'clients',return_value=({'account_number':'fixture'},transport,None)),patch.object(service,'discover',return_value=self.store.get('properties')),patch.object(service,'rate_resources',return_value={}),patch.object(service,'Store',lambda _:self.store):
+            for _ in range(3): service.sync_meter(1,owner)
+        self.assertEqual([spans[0],spans[1],spans[2]],[7,90,7])
+        self.assertTrue(self.store.get('cursor')['backfilled'])

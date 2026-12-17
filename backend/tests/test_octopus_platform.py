@@ -43,9 +43,16 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(result['home_ev_split'])
 
     def test_replacement_meter_overlap_not_summed(self):
-        result=self.calculate(rows=[reading(),reading(serial='replacement')])
+        result=self.calculate(rows=[reading(kwh='1'),reading(kwh='2',serial='replacement')])
         self.assertEqual(result['received_intervals'],0)
         self.assertTrue(any('Overlapping' in gap for gap in result['gaps']))
+
+    def test_identical_readings_under_two_serials_count_once(self):
+        # Octopus can list one physical meter under two serials with the same data.
+        result=self.calculate(rows=[reading(kwh='1'),reading(kwh='1',serial='second-serial')])
+        self.assertEqual(result['received_intervals'],1)
+        self.assertEqual(result['import_kwh'],'1')
+        self.assertFalse(any('Overlapping' in gap for gap in result['gaps']))
 
     def test_historical_transition(self):
         point={**POINT,'agreements':[{'tariff_code':'OLD','valid_from':'2026-01-01','valid_to':'2026-01-02T00:30:00Z'},{'tariff_code':'NEW','valid_from':'2026-01-02T00:30:00Z','valid_to':None}]}
@@ -193,3 +200,18 @@ class StoreTests(unittest.TestCase):
 
     def test_rewards_are_not_confirmed_or_enrolled(self):
         result=rewards.summary();self.assertEqual(result['state'],'unsupported');self.assertIsNone(result['confirmed_gbp']);self.assertEqual(result['events'],[])
+
+
+class PendingReadingTests(unittest.TestCase):
+    def test_unpublished_recent_half_hours_are_pending_not_missing(self):
+        from app.integrations.octopus_platform.policy import costs, instant
+        now=instant('2026-01-03T12:00:00Z')
+        rows=[reading(f'2026-01-02T{h:02d}:{m:02d}:00Z',f'2026-01-02T{h+(m==30):02d}:{(m+30)%60:02d}:00Z','1') for h in range(0,12) for m in (0,30)]
+        result=costs([POINT],rows,[],instant('2026-01-02T00:00:00Z'),now,{},now=now)
+        # 24 received to 12:00 on the 2nd; the 48 half-hours since then are awaiting Octopus.
+        self.assertEqual(result['received_intervals'],24)
+        self.assertEqual(result['pending_intervals'],48)
+        self.assertEqual(result['missing_intervals'],0)
+        old=costs([POINT],rows,[],instant('2026-01-02T00:00:00Z'),now,{},now=instant('2026-01-10T00:00:00Z'))
+        self.assertEqual(old['pending_intervals'],0)
+        self.assertEqual(old['missing_intervals'],48)
