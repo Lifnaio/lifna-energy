@@ -340,7 +340,7 @@ def demo_dashboard() -> dict:
     return dashboard()
 
 
-def weather_integration_for_account(account) -> WeatherIntegration:
+def _open_meteo_for_account(account) -> WeatherIntegration:
     """Use the confirmed onboarding location without returning its coordinates."""
     with SessionLocal() as db:
         record = db.get(SettingRecord, f"onboarding:{account.id}")
@@ -352,6 +352,54 @@ def weather_integration_for_account(account) -> WeatherIntegration:
         except (ValueError, TypeError):
             pass
     return WeatherIntegration(settings.weather_latitude, settings.weather_longitude, settings.timezone)
+
+
+class WeatherWithFallback:
+    """Open-Meteo first; the household's Met Office key when Open-Meteo has nothing fresh."""
+
+    def __init__(self, primary: WeatherIntegration, household_id: int):
+        self.primary, self.household_id = primary, household_id
+
+    def _backup(self):
+        from .integrations.met_office import MetOffice, saved_key
+        key = saved_key(self.household_id)
+        return MetOffice(self.primary.latitude, self.primary.longitude, key) if key else None
+
+    def current(self) -> dict:
+        from .integrations.met_office import MetOfficeError
+        result = self.primary.current()
+        if result.get("connected") and not result.get("stale"):
+            return result
+        backup = self._backup()
+        if backup is None:
+            return result
+        try:
+            return {**backup.current(), "fallback_from": self.primary.name}
+        except MetOfficeError as error:
+            logging.getLogger("lifna.weather").warning("Met Office fallback failed: %s", error)
+            return result
+
+    def daily_forecast(self) -> dict:
+        from .integrations.met_office import MetOfficeError
+        result = self.primary.daily_forecast()
+        if result.get("available") and not result.get("stale"):
+            return result
+        backup = self._backup()
+        if backup is None:
+            return result
+        try:
+            forecast = backup.daily_forecast()
+        except MetOfficeError as error:
+            logging.getLogger("lifna.weather").warning("Met Office fallback failed: %s", error)
+            return result
+        # Keep any recent days Open-Meteo still has saved; the Met Office forecast covers the days ahead.
+        ahead = {day["date"] for day in forecast["days"]}
+        past = [day for day in result.get("days") or [] if day["date"] not in ahead]
+        return {**forecast, "days": [*past, *forecast["days"]], "fallback_from": self.primary.name}
+
+
+def weather_integration_for_account(account) -> WeatherWithFallback:
+    return WeatherWithFallback(_open_meteo_for_account(account), account.id)
 
 
 def weather_for_account(account) -> dict:
@@ -598,6 +646,70 @@ def solar_battery_values(household_id: int) -> dict:
         values[row["metric"].removeprefix("x-givenergy-")] = row["value"]
     return {"connected": True, "observed_at": newest.isoformat(),
             "stale": (datetime.now(timezone.utc) - newest).total_seconds() > 30 * 60, "values": values}
+
+
+@app.get("/api/v1/solar-battery/day")
+def solar_battery_day(date: str | None = None, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """GivEnergy power and battery charge through one London day, in five-minute steps."""
+    from datetime import date as Date, datetime, timezone
+    from .solar import LONDON, day_series
+
+    account = require_account(lifna_session)
+    try:
+        day = Date.fromisoformat(date) if date else datetime.now(timezone.utc).astimezone(LONDON).date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Choose a valid date.") from None
+    return day_series(account.id, day)
+
+
+@app.get("/api/v1/costs/sources")
+def cost_sources(period: str = "today", date: str | None = None, start: str | None = None,
+                 lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Heat pump and solar figures for the Costs page's Cost by source panel."""
+    from .heating import OctopusPricer, costs_between
+    from .integrations.octopus_platform.policy import bounds
+    from .solar import solar_between
+
+    account = require_account(lifna_session)
+    try:
+        begin, end = bounds(period, date, from_date=start)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    pricer = OctopusPricer(account.id)
+    return {"heat_pump": costs_between(account.id, begin, end, pricer=pricer),
+            "solar": solar_between(account.id, begin, end, pricer=pricer)}
+
+
+class MetOfficeKey(BaseModel):
+    api_key: str = Field(min_length=20, max_length=2000)
+
+
+@app.get("/api/v1/integrations/met-office")
+def met_office_status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .integrations.met_office import status
+    return status(require_account(lifna_session).id)
+
+
+@app.put("/api/v1/integrations/met-office")
+def met_office_save(body: MetOfficeKey, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Check the key with a forecast for the saved location, then keep it encrypted."""
+    from .integrations.met_office import MetOffice, MetOfficeError, save_key, status
+    account = require_account(lifna_session)
+    place = _open_meteo_for_account(account)
+    key = body.api_key.strip()
+    try:
+        forecast = save_key(account.id, key, MetOffice(place.latitude, place.longitude, key))
+    except MetOfficeError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return {**status(account.id), "temperature_c": forecast.get("temperature_c")}
+
+
+@app.delete("/api/v1/integrations/met-office")
+def met_office_remove(lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .integrations.met_office import remove_key, status
+    account = require_account(lifna_session)
+    remove_key(account.id)
+    return status(account.id)
 
 
 @app.get("/api/v1/advice")

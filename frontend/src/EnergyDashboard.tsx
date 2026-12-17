@@ -51,14 +51,37 @@ export function CostsAndForecast({data}:{data:any}){
 }
 const evValue=(p:any)=>p?.quality!=='estimate'?'Unavailable':p.cost_gbp!=null?money(Number(p.cost_gbp)):`${Number(p.kwh).toFixed(1)} kWh`
 const evDetail=(p:any)=>p?.quality!=='estimate'?'No meter readings for this period yet':p.cost_gbp!=null?`${Number(p.kwh).toFixed(1)} kWh charged`:'Price awaiting Octopus rates'
-export function SourceInsights({cost,ev}:{cost:any;ev?:any}){
+const kwh=(v:unknown)=>v==null?'—':`${Number(v).toFixed(1)} kWh`
+/** Heat pump card: metered heat pump electricity priced at the import rate (part of whole-home import). */
+export function heatPumpSource(hp:any):[string,string]{
+ if(!hp?.connected)return ['Unavailable','No heat pump energy readings']
+ const detail=`${kwh(hp.electric_kwh)}${hp.cop!=null?` · COP ${Number(hp.cop).toFixed(1)}`:''}`
+ if(hp.cost_gbp==null)return ['Unpriced',`${detail} · Octopus rates needed`]
+ return [money(hp.cost_gbp)+(Number(hp.unpriced_kwh)>0?' +':''),detail]
+}
+/** Solar card: self-used solar valued at the import price it avoided. */
+export function solarSource(solar:any):[string,string]{
+ if(!solar?.connected)return ['Unavailable','Connect GivEnergy for solar readings']
+ const detail=`${kwh(solar.self_used_kwh)} of ${kwh(solar.generated_kwh)} used at home`
+ if(solar.avoided_gbp==null)return ['Unpriced',`${detail} · Octopus rates needed`]
+ return [money(solar.avoided_gbp)+(Number(solar.unpriced_kwh)>0?' +':''),detail]
+}
+export function SourceInsights({cost,ev,sources}:{cost:any;ev?:any;sources?:any}){
  const m=metrics(cost)
+ const hp=sources?.heat_pump,solar=sources?.solar
+ const [hpValue,hpDetail]=sources?heatPumpSource(hp):['Checking…','']
+ const [solarValue,solarDetail]=sources?solarSource(solar):['Checking…','']
+ const insights:[string,string,string,boolean][]=[
+  ['Heat pump',hp?.connected?`${kwh(hp.electric_kwh)} electricity → ${kwh(hp.heat_kwh)} heat${hp.cop!=null?` · COP ${Number(hp.cop).toFixed(1)}`:''}.`:'Dedicated electricity and heat-output telemetry are needed for running costs and COP.',hp?.connected?'Measured':'Telemetry unavailable',!!hp?.connected],
+  ['Solar',solar?.connected?`${kwh(solar.generated_kwh)} generated, ${kwh(solar.self_used_kwh)} used at home${solar.self_use_pct!=null?` (${solar.self_use_pct}%)`:''}, ${kwh(solar.exported_kwh)} exported. Solar savings are not export income.`:'Generation and household consumption telemetry are needed for self-consumption and avoided-cost estimates. Solar savings are not export income.',solar?.connected?'Measured':'Telemetry unavailable',!!solar?.connected],
+  ['Battery',solar?.connected?`${kwh(solar.battery_charged_kwh)} charged, ${kwh(solar.battery_discharged_kwh)} discharged. Savings need energy-origin data and are not estimated yet.`:'Time-aligned charging, discharge and energy-origin data are needed to estimate savings.',solar?.connected?'Measured':'Telemetry unavailable',!!solar?.connected],
+ ]
  return <><section className="card source-panel"><h3>Cost by source <span className="muted">(selected period)</span></h3><p>Metered electricity costs and separately attributed system activity.</p><div className="source-grid">{[
  ['home','Whole home',money(m.import),cost.import_kwh==null?'Energy unavailable':`${cost.import_kwh} kWh`,'Includes any heat pump and EV use'],
- ['heating','Heat pump','Unavailable','No measured allocation','Not an additional import charge'],
+ ['heating','Heat pump',hpValue,hpDetail,'Part of whole-home import, not an extra charge'],
  ['car','EV charging',evValue(ev?.current),evDetail(ev?.current),'Estimated from your meter · included in whole-home import'],
- ['solar','Solar (self-used)','Unavailable','Generation telemetry needed','Avoided import, not a bill credit'],
+ ['solar','Solar (self-used)',solarValue,solarDetail,'Avoided import, not a bill credit'],
  ['grid-export','Export income',m.export===null?exportState(cost).value:money(-m.export),exportState(cost).detail,'Already deducted from net cost'],
- ].map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><img src={'ui/icons/'+icon+'.svg'} alt=""/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive. EV charging is a meter-based estimate already counted in whole-home import. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
- <div className="chart-heading"><div><h3>Device and system insights</h3><p>Performance and data availability for connected systems.</p></div><RouteLink href="/settings/integrations">Manage integrations →</RouteLink></div><div className="system-insights">{[['Heat pump','Dedicated electricity and heat-output telemetry are needed for running costs and COP.'],['Solar','Generation and household consumption telemetry are needed for self-consumption and avoided-cost estimates. Solar savings are not export income.'],['Battery','Time-aligned charging, discharge and energy-origin data are needed to estimate savings.']].map(([name,hint])=><article key={name}><h4>{name}</h4><span className="system-status">Telemetry unavailable</span><p>{hint}</p></article>)}<EvSummary value={ev}/></div></section></>
+ ].map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><img src={'ui/icons/'+icon+'.svg'} alt=""/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive: the heat pump and EV charging are part of whole-home import, and solar's value is import it avoided at each half-hour's price. A + means some energy had no price yet. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
+ <div className="chart-heading"><div><h3>Device and system insights</h3><p>Performance and data availability for connected systems.</p></div><RouteLink href="/settings/integrations">Manage integrations →</RouteLink></div><div className="system-insights">{insights.map(([name,hint,label,ok])=><article key={name}><h4>{name}</h4><span className={'system-status'+(ok?' connection-ok':'')}>{label}</span><p>{hint}</p></article>)}<EvSummary value={ev}/></div></section></>
 }
