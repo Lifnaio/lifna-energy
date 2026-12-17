@@ -61,3 +61,17 @@ class AutofillTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StatusAutofillTests(unittest.TestCase):
+    setUp = AutofillTests.setUp
+    def test_status_fills_settings_for_already_connected_households(self):
+        from unittest.mock import patch
+        from app.integrations.octopus_platform import service
+        self.values['properties'][0].update(label='Fictional home'); POINT.setdefault('meters', [])
+        self.values['config'] = {'payment_method': 'unknown', 'billing_policy': 'unknown'}
+        self.store.jobs.return_value = []
+        with patch.object(service, 'Store', lambda _: self.store), patch.object(service, 'credentials', return_value={'account_number': 'x'}):
+            result = service.status(1)
+        self.assertEqual(result['config']['payment_method'], 'DIRECT_DEBIT')
+        self.assertEqual(result['config']['device_id'], 'car')

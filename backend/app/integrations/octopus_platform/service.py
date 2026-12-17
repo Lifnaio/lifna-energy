@@ -140,7 +140,10 @@ def configure(household,changes):
     if changes.get('off_peak_start') == changes.get('off_peak_end') and changes.get('off_peak_start'):
         raise ValueError('Off-peak start and end must differ.')
     changed=old.get('property_id')!=changes.get('property_id')
-    store.put('config',{**old,**changes,'autofilled':old.get('autofilled',[])})
+    merged={**old,**changes,'autofilled':old.get('autofilled',[])}
+    # Manual off-peak hours only apply once a billing arrangement is known.
+    if merged.get('off_peak_start') and merged.get('billing_policy','unknown')=='unknown': merged['billing_policy']='published-meter'
+    store.put('config',merged)
     if changed or changes.get('backfill_days',90)>old.get('backfill_days',90): store.put('cursor',{})
     if old.get('device_id')!=changes.get('device_id'): store.put('dispatch',{'state':'awaiting_sync','slots':[]})
     store.schedule('meter',True);store.schedule('dispatch')
@@ -161,8 +164,10 @@ def disconnect(household):
     return status(household)
 
 def status(household):
-    store=Store(household); health=store.get('health',default={}); config=store.get('config',default={})
+    store=Store(household); health=store.get('health',default={})
     configured=credentials(household) is not None
+    # Fill detected settings straight away for households connected before autofill existed.
+    config=autofill(store) if configured else store.get('config',default={})
     properties=store.get('properties',default=[]);points=selected_points(properties,config)
     device_state=store.get('device_health',default={'state':'awaiting_sync'})
     now=datetime.now(timezone.utc)
