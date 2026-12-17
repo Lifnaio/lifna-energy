@@ -1,5 +1,5 @@
 name: lifnaEnergy
-version: "0.1.5"
+version: "0.1.6"
 slug: lifna_energy
 description: Real energy costs, heat pump, solar and battery, running inside Home Assistant.
 url: https://github.com/Lifnaio/lifna-energy/tree/main/homeassistant/lifna_energy
@@ -16,6 +16,9 @@ panel_icon: mdi:home-lightning-bolt
 panel_title: lifnaEnergy
 # Lets the GivEnergy plugin read the GivTCP sensors from Home Assistant.
 homeassistant_api: true
+# Lets it find the GivTCP add-on and read GivTCP directly when GivTCP does not
+# publish sensors to Home Assistant (read-only add-on information).
+hassio_api: true
 options:
   log_level: info
 schema:

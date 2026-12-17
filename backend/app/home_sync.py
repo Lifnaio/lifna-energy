@@ -310,10 +310,31 @@ def _households_to_push() -> list[int]:
         return [int(key[len(UPLOAD_KEY):]) for key in keys if key[len(UPLOAD_KEY):].isdigit()]
 
 
+def ensure_givenergy(household_id: int) -> bool:
+    """Turn on GivEnergy for a paired Home Assistant install that has never set it up.
+
+    Installs paired before pairing turned GivEnergy on would otherwise never read
+    GivTCP. An install the user switched off is left alone. Returns True when it
+    was turned on.
+    """
+    from .plugins.runtime import plugin_registry
+
+    if not is_home_install() or store.install(household_id, SYNCED_PLUGINS[0]) is not None:
+        return False
+    loaded = plugin_registry().get(SYNCED_PLUGINS[0])
+    if loaded is None:
+        return False
+    store.save_install(household_id, loaded.manifest, enabled=True, config={"source": "homeassistant"})
+    store.ensure_jobs(household_id, loaded.manifest)
+    log.info("Turned on GivEnergy for household %s", household_id)
+    return True
+
+
 async def push_loop(stop: asyncio.Event) -> None:
     while not stop.is_set():
         for household_id in await asyncio.to_thread(_households_to_push):
             try:
+                await asyncio.to_thread(ensure_givenergy, household_id)
                 await asyncio.to_thread(push_once, household_id)
             except Exception:  # Keep the loop alive; the next run retries.
                 log.exception("Copy to the cloud app failed")

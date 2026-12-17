@@ -58,7 +58,12 @@ TODAY = {
     "battery_charge_energy_today_kwh": "x-givenergy-battery_charge_today_kwh",
     "battery_discharge_energy_today_kwh": "x-givenergy-battery_discharge_today_kwh",
 }
-ENTITY = re.compile(r"^sensor\.givtcp_([a-z0-9]+)_(" + "|".join([*POWER, "soc", *TODAY]) + r")$")
+# sensor.<prefix>_<serial>_<name>. GivTCP's prefix is configurable (HADEVICEPREFIX:
+# GivTCP, GivTCP2, GivEnergy...), so any prefix starting "giv" is accepted.
+# GivEnergy serials are ten characters, such as SA2114G047.
+ENTITY = re.compile(r"^sensor\.giv[a-z0-9_]*?_([a-z]{2}[0-9][a-z0-9]{7})_(" + "|".join([*POWER, "soc", *TODAY]) + r")$")
+SUPERVISOR_API = "http://supervisor"
+GIVTCP_REST_PORT = 6345
 HOSTNAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
 
@@ -192,8 +197,8 @@ class GivEnergyPlugin(Plugin):
             "source": {"type": "string", "title": "Where to read GivTCP", "enum": ["homeassistant", "givtcp"],
                        "default": "homeassistant",
                        "enumNames": ["Home Assistant GivTCP sensors", "GivTCP REST service"]},
-            "givtcp_url": {"type": "string", "title": "GivTCP address (GivTCP REST only)",
-                           "description": "For example http://192.168.1.20:6345 on your home network."},
+            "givtcp_url": {"type": "string", "title": "GivTCP address",
+                           "description": "For example http://192.168.1.20:6345 on your home network. Needed for the GivTCP REST source; with Home Assistant it is used when no GivTCP sensors are found."},
             "homeassistant_url": {"type": "string", "title": "Home Assistant address (outside the add-on only)",
                                   "description": "Leave empty inside the lifnaEnergy Home Assistant add-on."},
         }},
@@ -216,6 +221,44 @@ class GivEnergyPlugin(Plugin):
         if not token:
             raise PluginError("No Home Assistant token. Run lifnaEnergy as the Home Assistant add-on with Home Assistant API access.")
         return check_local_url(url), token
+
+    def _givtcp_addons(self, token: str) -> list[str]:
+        """REST addresses of GivTCP add-ons running in this Home Assistant (needs hassio_api)."""
+        try:
+            listed = self._fetch(f"{SUPERVISOR_API}/addons", token)
+        except PluginError:
+            return []
+        addons = ((listed or {}).get("data") or {}).get("addons") or [] if isinstance(listed, dict) else []
+        urls: list[str] = []
+        for addon in addons:
+            slug = str(addon.get("slug") or "")
+            if "givtcp" not in f"{slug} {addon.get('name') or ''}".lower() or addon.get("state") not in (None, "started"):
+                continue
+            hosts = [slug.replace("_", "-")]
+            try:
+                info = (self._fetch(f"{SUPERVISOR_API}/addons/{slug}/info", token) or {}).get("data") or {}
+                hosts = [str(info[key]) for key in ("hostname", "ip_address") if info.get(key)] or hosts
+            except (PluginError, AttributeError):
+                pass
+            for host in hosts:
+                try:
+                    urls.append(check_local_url(f"http://{host}:{GIVTCP_REST_PORT}"))
+                except PluginError:
+                    continue
+        return urls
+
+    def _read_givtcp_rest(self, urls: list[str], context: PluginContext, now) -> tuple[list[DeviceReading], dict[str, str], list[str]]:
+        """Try each GivTCP REST address in turn; remember the one that worked."""
+        tried: list[str] = []
+        for url in dict.fromkeys(urls):
+            tried.append(urlsplit(url).netloc)
+            try:
+                readings, labels = readings_from_cache(self._fetch(f"{url}/getCache", None), now)
+            except PluginError:
+                continue
+            context.state.put("givtcp_url_found", url)
+            return readings, labels, tried
+        return [], {}, tried
 
     async def validate(self, context: PluginContext) -> list[str]:
         try:
@@ -240,8 +283,20 @@ class GivEnergyPlugin(Plugin):
             states = await asyncio.to_thread(self._fetch, f"{url}/api/states", token)
             readings, labels = readings_from_states(states, now)
             if not readings:
-                raise PluginError("No GivTCP sensors found in Home Assistant (entities named sensor.givtcp_…). "
-                                  "Check the GivTCP add-on is running and publishing to Home Assistant.")
+                # GivTCP often runs without publishing sensors to Home Assistant (no MQTT
+                # broker or auto discovery off). Its own REST service still answers.
+                candidates = [context.state.get("givtcp_url_found") or ""]
+                if context.config.get("givtcp_url"):
+                    candidates.append(check_local_url(context.config["givtcp_url"]))
+                candidates += await asyncio.to_thread(self._givtcp_addons, token)
+                readings, labels, tried = await asyncio.to_thread(
+                    self._read_givtcp_rest, [c for c in candidates if c], context, now)
+                if not readings:
+                    where = f" GivTCP's REST service did not answer at {', '.join(tried)}." if tried else \
+                        " No GivTCP add-on was found to read directly."
+                    raise PluginError("No GivTCP sensors found in Home Assistant (entities named sensor.givtcp_…)." + where +
+                                      " In GivTCP's settings turn on MQTT output and Home Assistant auto discovery,"
+                                      " or enter GivTCP's address (for example http://192.168.1.20:6345).")
         if labels:
             context.state.put("device_labels", {**(context.state.get("device_labels") or {}), **labels})
         return JobResult(readings=tuple(readings), message=f"{len(readings)} values from GivTCP")

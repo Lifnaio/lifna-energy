@@ -6,6 +6,11 @@ All notable changes are documented here.
 
 ### Added
 
+- Home Assistant add-on 0.1.6: when Home Assistant has no GivTCP sensors, GivEnergy
+  reads the GivTCP add-on directly (found automatically, port 6345), and accepts
+  any GivTCP device prefix such as `givtcp2`. Installs paired before GivEnergy was
+  turned on at pairing now turn it on automatically. The error says where it looked.
+
 - Home Assistant paired from its first-run screen now shows the cloud account's
   dashboard: its server forwards reads to the cloud with the pairing code, and
   Settings there holds only the pairing, a send on/off switch and the local

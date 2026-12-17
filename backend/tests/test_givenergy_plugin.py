@@ -94,6 +94,42 @@ class GivEnergyJobTests(unittest.TestCase):
             asyncio.run(GivEnergyPlugin(fetch=lambda *a: [], environ={"SUPERVISOR_TOKEN": "t"}).run_job("live", context()))
         self.assertEqual(asyncio.run(GivEnergyPlugin(environ={}).validate(context()))[0][:3], "Run")
 
+    def test_any_givtcp_prefix_is_accepted(self):
+        states = [{"entity_id": "sensor.givtcp2_sa2114g047_pv_power", "state": "10", "attributes": {}},
+                  {"entity_id": "sensor.givenergy_ce2232g123_soc", "state": "40", "attributes": {}},
+                  {"entity_id": "sensor.other_sa2114g047_pv_power", "state": "10", "attributes": {}}]
+        readings, labels = readings_from_states(states, NOW)
+        self.assertEqual({(r.device_id, r.metric) for r in readings},
+                         {("inverter:sa2114g047", "solar_power_w"), ("inverter:ce2232g123", "battery_soc_pct")})
+
+    def test_home_assistant_without_sensors_reads_the_givtcp_add_on_directly(self):
+        calls = []
+        answers = {
+            "http://supervisor/core/api/states": [{"entity_id": "sensor.kitchen_temperature", "state": "20"}],
+            "http://supervisor/addons": {"data": {"addons": [
+                {"slug": "core_mosquitto", "name": "Mosquitto broker", "state": "started"},
+                {"slug": "a6a2857d_givtcp", "name": "GivTCP", "state": "started"}]}},
+            "http://supervisor/addons/a6a2857d_givtcp/info": {"data": {"hostname": "a6a2857d-givtcp"}},
+            "http://a6a2857d-givtcp:6345/getCache": CACHE,
+        }
+
+        def fetch(url, token):
+            calls.append(url)
+            if url not in answers:
+                raise PluginError("not found")
+            return answers[url]
+
+        ctx = context()
+        result = asyncio.run(GivEnergyPlugin(fetch=fetch, environ={"SUPERVISOR_TOKEN": "t"}).run_job("live", ctx))
+        self.assertEqual(as_map(result.readings)["solar_power_w"], 1520)
+        self.assertEqual(ctx.state["givtcp_url_found"], "http://a6a2857d-givtcp:6345")
+        self.assertNotIn("http://supervisor/addons/core_mosquitto/info", calls)
+
+        # When GivTCP stops answering, the error names where it looked.
+        del answers["http://a6a2857d-givtcp:6345/getCache"]
+        with self.assertRaisesRegex(PluginError, "did not answer at a6a2857d-givtcp:6345"):
+            asyncio.run(GivEnergyPlugin(fetch=fetch, environ={"SUPERVISOR_TOKEN": "t"}).run_job("live", context()))
+
     def test_givtcp_source_reads_get_cache(self):
         calls = []
         plugin = GivEnergyPlugin(fetch=lambda url, token: calls.append((url, token)) or CACHE, environ={})
