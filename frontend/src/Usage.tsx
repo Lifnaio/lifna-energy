@@ -57,43 +57,78 @@ export function segments(bucket: Bucket, scope: Scope, unit: Unit): { band: Band
   }).filter(s => s.value !== 0)
 }
 
+/** Width of an element in CSS pixels, so the chart draws at true size and its labels stay small. */
+export function useWidth<T extends HTMLElement>(fallback = 640): [(node: T | null) => void, number] {
+  const [node, setNode] = useState<T | null>(null)
+  const [width, setWidth] = useState(fallback)
+  useEffect(() => {
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(280, Math.round(entry.contentRect.width))))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [node])
+  return [setNode, width]
+}
+
+const londonToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/London' })
+/** The bar for today (or this month) is still filling up. */
+export function isPartial(bucket: Bucket, granularity: Usage['granularity'], today = londonToday()) {
+  return granularity === 'day' ? bucket.key === today : granularity === 'month' ? bucket.key === today.slice(0, 7) : false
+}
+
 function UsageChart({ data, scope, unit }: { data: Usage; scope: Scope; unit: Unit }) {
   const [hover, setHover] = useState<number | null>(null)
-  const bars = data.buckets.map(bucket => ({ bucket, parts: segments(bucket, scope, unit) }))
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const bars = data.buckets.map(bucket => ({ bucket, parts: segments(bucket, scope, unit), partial: isPartial(bucket, data.granularity) }))
   const max = Math.max(...bars.map(b => b.parts.reduce((sum, p) => sum + Math.max(0, p.value), 0)), unit === 'kwh' ? 0.5 : 0.1)
   const scale = niceMax(max)
-  const width = 640, height = 220, left = 44, bottom = 24, plot = height - bottom - 8
-  const step = (width - left) / Math.max(1, bars.length)
-  const barWidth = Math.min(48, Math.max(2, step - 2))
-  const mantissa = Math.round(scale / 10 ** Math.floor(Math.log10(scale)) * 10) / 10
-  const divisions = mantissa === 2 ? 4 : 5
+  const height = width < 500 ? 190 : 230, left = 40, right = 4, top = 10, bottom = 26, plot = height - top - bottom
+  const step = (width - left - right) / Math.max(1, bars.length)
+  // Slim bars with clear gaps: about half the slot, never wider than 34px.
+  const barWidth = Math.max(2, Math.min(34, step * (bars.length > 24 ? .7 : .5)))
+  const radius = Math.min(6, barWidth / 2)
+  // Pick 4 or 5 gridlines, whichever gives round steps (10 → 2s, 8 → 2s, 5 → 1s).
+  const decimalsOf = (v: number) => { for (let d = 0; d < 4; d++) if (Math.abs(v * 10 ** d - Math.round(v * 10 ** d)) < 1e-9) return d; return 4 }
+  const divisions = decimalsOf(scale / 4) <= decimalsOf(scale / 5) ? 4 : 5
   const tickStep = scale / divisions
-  const decimals = Math.max(0, -Math.floor(Math.log10(tickStep) + 1e-9))
-  const fmt = (v: number) => unit === 'kwh' ? v.toFixed(decimals) : `£${v.toFixed(unit === 'gbp' && decimals ? Math.max(2, decimals) : 0)}`
+  const decimals = decimalsOf(tickStep)
+  const fmt = (v: number) => unit === 'kwh' ? v.toFixed(decimals) : `£${v.toFixed(decimals ? Math.max(2, decimals) : 0)}`
   const exact = (v: number) => unit === 'kwh' ? `${v.toFixed(2)} kWh` : money(v)
   const ticks = Array.from({ length: divisions + 1 }, (_, i) => i * tickStep)
-  const labelEvery = data.granularity === 'half_hour' ? 6 : data.buckets.length > 14 ? 5 : 1
+  const maxLabels = Math.max(2, Math.floor((width - left) / 44))
+  const labelEvery = data.granularity === 'half_hour' ? Math.max(6, Math.ceil(bars.length / maxLabels / 6) * 6) : Math.max(1, Math.ceil(bars.length / maxLabels))
   const shown = hover != null ? bars[hover] : null
-  return <div className="usage-chart">
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${unit === 'kwh' ? 'Consumption' : 'Cost'} by ${data.granularity.replace('_', '-')}`} onMouseLeave={() => setHover(null)}>
-      {ticks.map(t => { const y = 8 + plot - (t / scale) * plot; return <g key={t}><line className="grid" x1={left} x2={width} y1={y} y2={y} /><text className="tick" x={left - 6} y={y + 3} textAnchor="end">{fmt(t)}</text></g> })}
-      {bars.map(({ bucket, parts }, i) => {
-        let y = 8 + plot
-        const x = left + i * step + (step - barWidth) / 2
-        return <g key={bucket.key} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${bucket.label}: ${parts.map(p => `${p.band === 'ev' ? 'EV' : BAND_LABEL[p.band]} ${exact(p.value)}`).join(', ') || 'no reading'}`}>
-          <rect className="hit" x={left + i * step} y={8} width={step} height={plot} />
-          {parts.map((part, j) => {
-            const h = Math.max(0, part.value) / scale * plot
-            y -= h
-            const top = j === parts.length - 1
-            return <rect key={part.band} className={`seg seg-${part.band}`} x={x} y={y + (j ? 1 : 0)} width={barWidth} height={Math.max(0, h - (j ? 1 : 0))} rx={top ? Math.min(3, barWidth / 2) : 0} />
-          })}
-          {i % labelEvery === 0 && <text className="tick" x={x + barWidth / 2} y={height - 6} textAnchor="middle">{shortLabel(bucket, data.granularity, bars.length)}</text>}
+  const barX = (i: number) => left + i * step + (step - barWidth) / 2
+  const total = (parts: { value: number }[]) => parts.reduce((sum, p) => sum + Math.max(0, p.value), 0)
+  return <div className="usage-chart" ref={ref}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${unit === 'kwh' ? 'Consumption' : 'Cost'} by ${data.granularity.replace('_', '-')}`} onMouseLeave={() => setHover(null)}>
+      <defs><pattern id="usage-partial" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fff" fillOpacity=".0" /><line x1="0" y1="0" x2="0" y2="6" stroke="#fff" strokeWidth="2.5" strokeOpacity=".55" /></pattern></defs>
+      {ticks.map(t => { const y = top + plot - (t / scale) * plot; return <g key={t}><line className={t === 0 ? 'baseline' : 'grid'} x1={left} x2={width - right} y1={y} y2={y} /><text className="tick" x={left - 8} y={y + 4} textAnchor="end">{fmt(t)}</text></g> })}
+      {bars.map(({ bucket, parts, partial }, i) => {
+        const x = barX(i), h = total(parts) / scale * plot
+        let y = top + plot
+        return <g key={bucket.key} className={`bar${hover === i ? ' active' : ''}${hover != null && hover !== i ? ' dim' : ''}${partial ? ' partial' : ''}`} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)} tabIndex={0}
+          aria-label={`${bucket.label}${partial ? ' (so far)' : ''}: ${parts.map(p => `${p.band === 'ev' ? 'EV' : BAND_LABEL[p.band]} ${exact(p.value)}`).join(', ') || 'no reading'}`}>
+          <rect className="hit" x={left + i * step} y={top} width={step} height={plot} rx="8" />
+          <clipPath id={`bar-${bucket.key}`}><rect x={x} y={top + plot - h} width={barWidth} height={h + radius} rx={radius} /></clipPath>
+          <g clipPath={`url(#bar-${bucket.key})`}>
+            {parts.map(part => {
+              const sh = Math.max(0, part.value) / scale * plot
+              y -= sh
+              return <rect key={part.band} className={`seg seg-${part.band}`} x={x} y={y} width={barWidth} height={sh} />
+            })}
+            {partial && h > 0 && <rect x={x} y={top + plot - h} width={barWidth} height={h} fill="url(#usage-partial)" />}
+          </g>
+          {i % labelEvery === 0 && <text className={`tick x-tick${partial ? ' partial-label' : ''}`} x={x + barWidth / 2} y={height - 8} textAnchor="middle">{shortLabel(bucket, data.granularity, bars.length)}</text>}
         </g>
       })}
-      <line className="axis-line" x1={left} x2={width} y1={8 + plot} y2={8 + plot} />
     </svg>
-    <div className="usage-tooltip" aria-live="polite">{shown ? <><b>{shown.bucket.label}</b>{shown.parts.length ? shown.parts.map(p => <span key={p.band}><i className={`swatch seg-${p.band}`} />{p.band === 'ev' ? 'EV' : BAND_LABEL[p.band]} {exact(p.value)}</span>) : <span>No reading yet</span>}{shown.bucket.rate_pence && <span>Unit rate {Number(shown.bucket.rate_pence).toFixed(2)}p/kWh</span>}</> : <span>Hover or tab to a bar for details</span>}</div>
+    {shown && <div className="usage-tooltip" role="status" style={{ left: Math.min(Math.max(barX(hover!) + barWidth / 2, 90), width - 90), top: Math.max(0, top + plot - total(shown.parts) / scale * plot - 12) }}>
+      <b>{shown.bucket.label}{shown.partial ? ' · so far' : ''}</b>
+      {shown.parts.length ? shown.parts.map(p => <span key={p.band}><i className={`swatch seg-${p.band}`} />{p.band === 'ev' ? 'EV' : BAND_LABEL[p.band]}<em>{exact(p.value)}</em></span>) : <span>No reading yet</span>}
+      {shown.parts.length > 1 && <span className="tooltip-total">Total<em>{exact(total(shown.parts))}</em></span>}
+      {shown.bucket.rate_pence && <span>Unit rate<em>{Number(shown.bucket.rate_pence).toFixed(2)}p</em></span>}
+    </div>}
   </div>
 }
 
@@ -101,15 +136,16 @@ function UsageChart({ data, scope, unit }: { data: Usage; scope: Scope; unit: Un
 function RateStrip({ data }: { data: Usage }) {
   const rates = data.buckets.map(b => num(b.rate_pence))
   const known = rates.filter((r): r is number => r != null)
+  const [ref, width] = useWidth<HTMLElement>()
   if (!known.length) return null
   const low = Math.min(0, ...known), high = Math.max(...known, 1)
-  const width = 640, height = 70, left = 44, plot = 50
+  const height = 64, left = 40, plot = 46
   const step = (width - left) / rates.length
   const y = (r: number) => 8 + plot - ((r - low) / (high - low)) * plot
   let d = ''
   rates.forEach((r, i) => { if (r == null) return; const x0 = left + i * step; d += `${d && rates[i - 1] != null ? 'L' : 'M'}${x0},${y(r)}L${x0 + step},${y(r)}` })
-  return <figure className="rate-strip"><figcaption>Unit rate (p/kWh)</figcaption><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Unit rate from ${Math.min(...known).toFixed(2)} to ${Math.max(...known).toFixed(2)} pence per kWh`}>
-    {[low, high].map(v => <g key={v}><line className="grid" x1={left} x2={width} y1={y(v)} y2={y(v)} /><text className="tick" x={left - 6} y={y(v) + 3} textAnchor="end">{v.toFixed(1)}</text></g>)}
+  return <figure className="rate-strip" ref={ref}><figcaption>Unit rate (p/kWh)</figcaption><svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Unit rate from ${Math.min(...known).toFixed(2)} to ${Math.max(...known).toFixed(2)} pence per kWh`}>
+    {[low, high].map(v => <g key={v}><line className="grid" x1={left} x2={width} y1={y(v)} y2={y(v)} /><text className="tick" x={left - 8} y={y(v) + 4} textAnchor="end">{v.toFixed(1)}</text></g>)}
     <path className="rate-line" d={d} />
   </svg></figure>
 }
@@ -119,9 +155,9 @@ function niceMax(value: number) {
   return [1, 2, 2.5, 5, 10].map(m => m * power).find(m => m >= value) ?? value
 }
 function shortLabel(bucket: Bucket, granularity: Usage['granularity'], count: number) {
-  if (granularity === 'half_hour') return bucket.label.slice(0, 2)
+  if (granularity === 'half_hour') return bucket.label.slice(0, 5)
   if (granularity === 'month') return bucket.label.slice(0, 3)
-  return count <= 7 ? bucket.label.slice(0, 2) : String(Number(bucket.key.slice(8)))
+  return count <= 7 ? bucket.label.slice(0, 3) : String(Number(bucket.key.slice(8)))
 }
 
 function Summary({ data, scope }: { data: Usage; scope: Scope }) {

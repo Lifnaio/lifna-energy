@@ -314,3 +314,103 @@ a.summary-tile:active { transform: scale(.985); }
 .app-shell .empty-state p { margin: 0 0 8px; color: var(--m-muted); max-width: 52ch; }
 .app-shell .empty-state label { display: grid; gap: 6px; width: min(100%, 320px); color: var(--m-muted); font-size: .85rem; font-weight: 650; }
 .empty-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--lifna-primary-soft, #f3e8ff); font-size: 1.3rem; }
+
+/* ---------- Charts ---------- */
+.usage-chart { position: relative; }
+.usage-chart svg { width: 100%; height: auto; overflow: visible; }
+.usage-chart .grid, .rate-strip .grid { stroke: rgb(15 23 42 / .06); stroke-dasharray: none; }
+.usage-chart .baseline { stroke: rgb(15 23 42 / .14); }
+.usage-chart .tick, .rate-strip .tick { fill: #94a3b8; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.usage-chart .x-tick { fill: #64748b; }
+.usage-chart .partial-label { font-style: italic; }
+.usage-chart .bar { cursor: pointer; outline: none; }
+.usage-chart .bar .seg { transition: opacity .2s var(--m-ease); }
+.usage-chart .bar.dim .seg { opacity: .35; }
+.usage-chart .bar .hit { fill: transparent; transition: fill .15s; }
+.usage-chart .bar.active .hit, .usage-chart .bar:focus-visible .hit { fill: rgb(124 58 237 / .06); }
+.usage-chart .bar.partial .seg { opacity: .55; }
+.usage-chart .bar.partial.dim .seg { opacity: .25; }
+.seg-peak, .seg-standard { fill: #7c3aed; background: #7c3aed; }
+.seg-off_peak { fill: #14b8a6; background: #14b8a6; }
+.seg-ev { fill: #f59e0b; background: #f59e0b; }
+.seg-unpriced { fill: #cbd5e1; background: #cbd5e1; }
+.usage-chart .usage-tooltip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  display: grid;
+  gap: 3px;
+  min-width: 150px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(15 23 42 / .92);
+  color: #f8fafc;
+  font-size: .78rem;
+  box-shadow: 0 10px 30px -10px rgb(15 23 42 / .45);
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  animation: m-pop .15s var(--m-ease);
+}
+.usage-chart .usage-tooltip b { font-weight: 700; margin-bottom: 2px; }
+.usage-chart .usage-tooltip span { display: flex; align-items: center; gap: 6px; color: #cbd5e1; }
+.usage-chart .usage-tooltip em { margin-left: auto; padding-left: 12px; font-style: normal; font-weight: 650; color: #fff; font-variant-numeric: tabular-nums; }
+.usage-chart .usage-tooltip .tooltip-total { border-top: 1px solid rgb(255 255 255 / .12); padding-top: 4px; margin-top: 2px; }
+.usage-chart .usage-tooltip .swatch { margin: 0; }
+@keyframes m-pop { from { opacity: 0; transform: translate(-50%, calc(-100% + 4px)); } }
+.usage-legend { gap: 14px; color: var(--m-muted); font-size: .8rem; font-weight: 600; }
+.usage-legend .swatch, .swatch { width: 9px; height: 9px; border-radius: 50%; }
+.rate-strip figcaption { color: var(--m-muted); font-size: .75rem; font-weight: 600; margin-bottom: 2px; }
+.rate-line { stroke: #7c3aed; stroke-width: 2; stroke-linejoin: round; }
+.usage-summary { border-color: var(--m-line); border-radius: 16px; background: #fbfaff; }
+.usage-summary dd.hero { font-size: 1.6rem; letter-spacing: -.02em; }
+
+/* Costs and day charts share the quieter grid and labels */
+.app-shell .unified-chart text, .app-shell .day-energy-chart text, .app-shell .cost-chart-svg text { fill: #94a3b8; font-size: 11px; }
+.app-shell .unified-chart line, .app-shell .day-energy-chart line { stroke-opacity: .5; }
+
+/* ---------- Live energy ---------- */
+.live-energy-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.live-energy-head h3 { margin: 0; }
+.live-dot { display: inline-flex; align-items: center; gap: 7px; color: var(--m-muted); font-size: .8rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.live-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+.live-dot.on::before { background: #10b981; box-shadow: 0 0 0 0 rgb(16 185 129 / .5); animation: m-pulse 2s infinite; }
+@keyframes m-pulse { 70% { box-shadow: 0 0 0 7px rgb(16 185 129 / 0); } 100% { box-shadow: 0 0 0 0 rgb(16 185 129 / 0); } }
+.app-shell .solar-battery .energy-flow { display: block; width: 100%; max-width: 520px; height: auto; margin: 6px auto 0; }
+.solar-battery .energy-flow-value { fill: var(--m-text); font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+.solar-battery .energy-flow-label { fill: var(--m-muted); font-size: 10.5px; font-weight: 600; }
+.solar-battery .flow-node circle { filter: drop-shadow(0 4px 10px rgb(15 23 42 / .08)); }
+.solar-battery .node-home circle { fill: #faf5ff; }
+.solar-battery .battery-fill { transition: y .6s var(--m-ease), height .6s var(--m-ease); }
+.flow-dots { animation: m-flow linear infinite; }
+@keyframes m-flow { to { stroke-dashoffset: -18.1; } }
+
+.source-split { margin: 10px auto 0; max-width: 520px; }
+.source-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: #f1f5f9; gap: 2px; }
+.source-bar i { display: block; height: 100%; transition: width .6s var(--m-ease); }
+.source-bar .src-solar { background: #f59e0b; }
+.source-bar .src-battery { background: #6366f1; }
+.source-bar .src-grid { background: #64748b; }
+.source-split p { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; color: var(--m-muted); font-size: .8rem; font-weight: 600; }
+.source-split p span { display: inline-flex; align-items: center; gap: 6px; color: var(--m-text); }
+.source-split p span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+.source-split p .src-solar::before { background: #f59e0b; }
+.source-split p .src-battery::before { background: #6366f1; }
+.source-split p .src-grid::before { background: #64748b; }
+
+.today-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 4px; padding-top: 14px; border-top: 1px solid var(--m-line); }
+.today-label { margin-right: 2px; color: var(--m-muted); font-size: .72rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.today-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #f8fafc; border: 1px solid var(--m-line); }
+.today-chip small { color: var(--m-muted); font-size: .76rem; font-weight: 600; }
+.today-chip b { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.chip-solar { background: #fffbeb; }
+.chip-battery { background: #eef2ff; }
+.solar-battery > .chart-note { margin: 10px 0 0; font-size: .78rem; }
+@media (max-width: 820px) {
+  .today-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+  .today-chips::-webkit-scrollbar { display: none; }
+  .today-chip { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { .flow-dots, .live-dot.on::before { animation: none; } }
+.app-shell main, .app-shell main > *, .app-shell .card { min-width: 0; }
+.today-chips { min-width: 0; max-width: 100%; }
+@media (max-width: 820px) { .today-chips { max-width: calc(100% + 32px); } }
