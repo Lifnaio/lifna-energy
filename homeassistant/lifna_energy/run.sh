@@ -13,6 +13,9 @@ export DEMO_MODE=false
 # from the sidebar. Only requests from the ingress proxy are trusted for this.
 export HOME_ASSISTANT_AUTH=true
 LEVEL="$(python -c "import json;print(json.load(open('/data/options.json')).get('log_level','info'))" 2>/dev/null || echo info)"
+# Optional GivTCP REST API key, for battery commands when GivTCP has one set.
+GIVTCP_API_KEY="$(python -c "import json;print(json.load(open('/data/options.json')).get('givtcp_api_key') or '')" 2>/dev/null || true)"
+export GIVTCP_API_KEY
 cd /app
 alembic upgrade head
 # Home Assistant's ingress proxy (172.30.32.2) reaches this port. Proxy headers

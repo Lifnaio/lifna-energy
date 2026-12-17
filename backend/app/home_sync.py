@@ -17,6 +17,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -304,6 +305,62 @@ def push_once(household_id: int, post=_post) -> int:
     return len(rows)
 
 
+def givtcp_controller(household_id: int):
+    """GivTCP's REST address (the one the GivEnergy plugin reads from) and its optional API key."""
+    from .givtcp_control import GivTcpController
+
+    install = store.install(household_id, SYNCED_PLUGINS[0])
+    config = json.loads(install.config) if install and install.config else {}
+    url = config.get("givtcp_url") or store.state(household_id, SYNCED_PLUGINS[0]).get("givtcp_url_found")
+    if not url:
+        return None
+    return GivTcpController(url, os.environ.get("GIVTCP_API_KEY") or None)
+
+
+def run_commands(household_id: int, post=_post, controller_for=None) -> int:
+    """Ask the cloud for due battery commands, write them to GivTCP and report back. Returns how many ran."""
+    from .givtcp_control import CommandError, execute
+
+    with SessionLocal() as db:
+        record = _get(db, f"{UPLOAD_KEY}{household_id}")
+    if not record or record.get("paused"):
+        return 0
+    token = decrypt(record["token"], get_settings().credentials_key_path)
+    if token is None:
+        return 0
+    try:
+        answer = post(record["url"] + "/api/v1/home-sync/commands/next", token, {})
+    except ConnectionError as error:
+        log.warning("Could not ask the cloud app for commands: %s", error)
+        return 0
+    due_commands = (answer or {}).get("commands") or []
+    if not due_commands:
+        return 0
+    try:
+        controller = (controller_for or givtcp_controller)(household_id)
+    except Exception as error:  # noqa: BLE001 - reported to the cloud as a failed command
+        controller, problem = None, str(error)
+    else:
+        problem = "GivTCP's REST address isn't known yet. Enter it in the GivEnergy settings."
+    snapshot_saved = bool(answer.get("snapshot_saved"))
+    ran = 0
+    for command in due_commands:
+        if controller is None:
+            outcome = {"state": "failed", "detail": problem, "readback": None, "snapshot": None}
+        else:
+            try:
+                outcome = execute(controller, command, snapshot_saved)
+            except CommandError as error:
+                outcome = {"state": "failed", "detail": str(error), "readback": None, "snapshot": None}
+        snapshot_saved = snapshot_saved or bool(outcome.get("snapshot"))
+        try:
+            post(record["url"] + f"/api/v1/home-sync/commands/{command['id']}/result", token, outcome)
+        except ConnectionError as error:
+            log.warning("Could not report a command result: %s", error)
+        ran += 1
+    return ran
+
+
 def _households_to_push() -> list[int]:
     with SessionLocal() as db:
         keys = db.scalars(select(SettingRecord.key).where(SettingRecord.key.like(f"{UPLOAD_KEY}%")))
@@ -338,6 +395,10 @@ async def push_loop(stop: asyncio.Event) -> None:
                 await asyncio.to_thread(push_once, household_id)
             except Exception:  # Keep the loop alive; the next run retries.
                 log.exception("Copy to the cloud app failed")
+            try:
+                await asyncio.to_thread(run_commands, household_id)
+            except Exception:  # noqa: BLE001
+                log.exception("Battery commands failed")
         try:
             await asyncio.wait_for(stop.wait(), PUSH_INTERVAL_SECONDS)
         except asyncio.TimeoutError:
@@ -519,6 +580,36 @@ def disconnect_upload(lifna_session: str | None = Cookie(default=None)) -> dict:
 def check(authorization: str | None = Header(default=None)) -> dict:
     household_for_token(authorization)
     return {"ok": True}
+
+
+class CommandResultIn(BaseModel):
+    state: str = Field(max_length=32)
+    detail: str | None = Field(default=None, max_length=500)
+    readback: dict | None = None
+    snapshot: dict | None = None
+
+
+@router.post("/commands/next")
+def next_commands(authorization: str | None = Header(default=None)) -> dict:
+    """For lifnaEnergy in Home Assistant: battery commands due now. The safety gate is checked again here."""
+    from . import control
+    household = household_for_token(authorization)
+    return {"commands": control.due(household), "snapshot_saved": bool(control.load(household).get("snapshot"))}
+
+
+@router.post("/commands/{command_id}/result")
+def command_result(command_id: str, body: CommandResultIn, authorization: str | None = Header(default=None)) -> dict:
+    from . import control
+    household = household_for_token(authorization)
+    if body.state not in control.RESULT_STATES:
+        raise HTTPException(status_code=400, detail="Unknown command state.")
+    small = lambda value: value if value is None or len(json.dumps(value)) <= 4000 else None  # noqa: E731
+    try:
+        updated = control.record_result(household, command_id[:64], body.state, body.detail, small(body.readback),
+                                        small(body.snapshot))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="No such command waiting for a result.") from None
+    return {"state": updated["state"]}
 
 
 @router.post("/readings")

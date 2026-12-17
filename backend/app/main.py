@@ -801,6 +801,58 @@ def automation_plan(lifna_session: str | None = Cookie(default=None)) -> dict:
     return {**plan, "settings_saved": saved}
 
 
+class BatteryControlBody(BaseModel):
+    enabled: bool
+    # Turning control on must say so explicitly; a stray request can't switch it on.
+    confirm: bool = False
+
+
+class PauseBody(BaseModel):
+    paused: bool
+
+
+@app.get("/api/v1/control")
+def control_status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Battery control: the safety gate, the household's switch and recent commands."""
+    from . import control
+    return control.view(require_account(lifna_session).id)
+
+
+@app.put("/api/v1/control/battery")
+def control_battery(body: BatteryControlBody, lifna_session: str | None = Cookie(default=None)) -> dict:
+    from . import control
+    account = require_account(lifna_session)
+    if body.enabled:
+        if not settings.allow_live_commands:
+            raise HTTPException(status_code=400, detail="Live control is turned off on the server (ALLOW_LIVE_COMMANDS).")
+        if not body.confirm:
+            raise HTTPException(status_code=400, detail="Confirm that lifnaEnergy may change the battery's charge settings.")
+        from .home_sync import pairing_status
+        if not pairing_status(account.id).get("paired"):
+            raise HTTPException(status_code=400, detail="Pair lifnaEnergy in Home Assistant first; it carries the commands to GivTCP.")
+    control.set_enabled(account.id, body.enabled)
+    return control.view(account.id)
+
+
+@app.put("/api/v1/control/pause")
+def control_pause(body: PauseBody, lifna_session: str | None = Cookie(default=None)) -> dict:
+    from . import control
+    account = require_account(lifna_session)
+    control.set_paused(account.id, body.paused)
+    return control.view(account.id)
+
+
+@app.post("/api/v1/control/restore")
+def control_restore(lifna_session: str | None = Cookie(default=None)) -> dict:
+    from . import control
+    account = require_account(lifna_session)
+    if not settings.allow_live_commands:
+        raise HTTPException(status_code=400, detail="Live control is turned off on the server (ALLOW_LIVE_COMMANDS).")
+    if control.request_restore(account.id) is None:
+        raise HTTPException(status_code=400, detail="No saved battery settings yet. They are saved before lifnaEnergy's first change.")
+    return control.view(account.id)
+
+
 @app.get("/api/v1/weather/location")
 def weather_location(query: str, lifna_session: str | None = Cookie(default=None)) -> dict:
     """Location lookup only; the caller must ask the household to confirm a result."""

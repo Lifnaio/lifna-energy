@@ -28,6 +28,13 @@ export type Plan = { available: false; message: string } | {
   would_send: { summary: string; state: string }[]
   house_model: { kwh_per_degree_day: number; source: string; days_used: number }
   notes: string[]; message: string; settings_saved?: boolean
+  control?: { battery: 'live' | 'practice'; reason: string | null }
+}
+type Command = { id: string; action: string; params: any; state: string; reason: string; created_at: string; finished_at: string | null; detail: string | null }
+export type Control = {
+  live_commands_allowed: boolean; battery_enabled: boolean; paused: boolean; pause_reason: string | null; snapshot_taken_at: string | null
+  gate: { open: boolean; reason: string | null; checks: Record<string, boolean>; agent_last_seen: string | null; battery_last_seen: string | null }
+  commands: Command[]
 }
 
 const money = (value: number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value)
@@ -156,7 +163,7 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
   if (!plan.available) return <section className="card practice-plan"><h3>Plan for the next 24 hours</h3><p>{plan.message}</p></section>
   const { summary } = plan
   return <section className="card practice-plan" aria-labelledby="practice-plan-heading">
-    <div className="plan-heading"><h3 id="practice-plan-heading">Plan for the next 24 hours</h3><span className="practice-pill">Practice mode</span></div>
+    <div className="plan-heading"><h3 id="practice-plan-heading">Plan for the next 24 hours</h3>{plan.control?.battery === 'live' ? <span className="practice-pill live">Battery control on</span> : <span className="practice-pill">Practice mode</span>}</div>
     <p className="muted">{plan.message}</p>
     {!plan.settings_saved && <p className="plan-hint">Using a 20.5° target until you save your own above.</p>}
     <div className="plan-totals">
@@ -189,7 +196,71 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
   </section>
 }
 
+const STATE_LABEL: Record<string, string> = {
+  queued: 'Waiting to send', sent: 'Sent, waiting for the inverter', acknowledged: 'Done, read back from the inverter',
+  not_confirmed: 'Sent, not read back', failed: 'Failed', manual_change: 'Not sent: changed outside lifnaEnergy',
+  expired: 'Expired before it could be sent', cancelled: 'Cancelled', superseded: 'Replaced by a newer plan',
+}
+function commandTitle(command: Command) {
+  if (command.action === 'set_charge_slot') return `Charge slot ${command.params.start}–${command.params.finish} up to ${command.params.target_pct}%`
+  if (command.action === 'force_export') return `Export from the battery for ${command.params.minutes} minutes`
+  if (command.action === 'restore_snapshot') return 'Restore your saved battery settings'
+  return command.action
+}
+
+export function BatteryControl({ onChanged }: { onChanged?: () => void }) {
+  const [control, setControl] = useState<Control | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const load = () => readData('/api/v1/control').then(setControl).catch(() => setError('Could not load battery control. Try again shortly.'))
+  useEffect(() => { load() }, [])
+  const send = async (path: string, method: string, body?: object) => {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+      const result = await response.json()
+      if (!response.ok) { setError(typeof result.detail === 'string' ? result.detail : 'That did not work. Try again.'); return }
+      setControl(result); setAgreed(false); onChanged?.()
+    } catch { setError('The server could not be reached. Try again.') } finally { setBusy(false) }
+  }
+  if (!control) return <section className="card battery-control">{error ? <p role="alert">{error}</p> : <p role="status">Loading battery control…</p>}</section>
+  const { gate } = control
+  const seen = (iso: string | null) => iso ? `last ${clock(iso)}` : 'not yet'
+  const checks: [boolean, string][] = [
+    [gate.checks.server, control.live_commands_allowed ? 'The server allows live control' : 'The server does not allow live control yet (ALLOW_LIVE_COMMANDS)'],
+    [gate.checks.agent, `lifnaEnergy in Home Assistant is checking in (${seen(gate.agent_last_seen)})`],
+    [gate.checks.battery, `The battery reading is up to date (${seen(gate.battery_last_seen)})`],
+    [gate.checks.enabled, control.battery_enabled ? 'You turned battery control on' : 'Battery control is off'],
+    [gate.checks.not_paused, control.paused ? control.pause_reason || 'Paused' : 'Not paused'],
+  ]
+  return <section className="card battery-control" aria-labelledby="battery-control-heading">
+    <div className="plan-heading"><h3 id="battery-control-heading">Battery control</h3>
+      <span className={`practice-pill ${gate.open ? 'live' : ''}`}>{gate.open ? 'On' : control.paused ? 'Paused' : 'Off'}</span></div>
+    <p className="muted">When it's on, lifnaEnergy sets the GivEnergy charge slot and charge target for the next cheap window, and exports from the battery during Octopus saving events you've added. Commands go through lifnaEnergy in Home Assistant to GivTCP on your home network, and each one is read back from the inverter. Your current settings are saved before the first change so you can restore them.</p>
+    <ul className="gate-checks">{checks.map(([ok, text]) => <li key={text} className={ok ? 'ok' : 'no'}><span aria-hidden="true">{ok ? '✓' : '○'}</span>{text}</li>)}</ul>
+    {!gate.open && gate.reason && <p className="plan-hint">{gate.reason}</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!control.battery_enabled ? <div className="control-enable">
+      <label className="check"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} disabled={!control.live_commands_allowed} />
+        I understand lifnaEnergy will change my battery's charge slot and target, and export during saving events I add.</label>
+      <button className="primary-button" disabled={busy || !agreed || !control.live_commands_allowed} onClick={() => send('/api/v1/control/battery', 'PUT', { enabled: true, confirm: true })}>Turn on battery control</button>
+    </div> : <div className="inline-actions">
+      <button className="secondary-button" disabled={busy} onClick={() => send('/api/v1/control/pause', 'PUT', { paused: !control.paused })}>{control.paused ? 'Resume' : 'Pause'}</button>
+      <button className="secondary-button" disabled={busy} onClick={() => send('/api/v1/control/battery', 'PUT', { enabled: false })}>Turn off</button>
+    </div>}
+    {control.snapshot_taken_at && <p><button className="text-button" disabled={busy || !control.live_commands_allowed} onClick={() => send('/api/v1/control/restore', 'POST')}>Restore the battery settings saved {day(control.snapshot_taken_at)}</button></p>}
+    {control.commands.length > 0 && <details className="plan-more" open={control.battery_enabled}><summary>Recent commands</summary>
+      <ul className="command-log">{control.commands.slice(0, 10).map(command => <li key={command.id} className={`state-${command.state}`}>
+        <b>{commandTitle(command)}</b> <span>{STATE_LABEL[command.state] ?? command.state}</span>
+        <small>{day(command.created_at)} {clock(command.created_at)}{command.detail ? ` · ${command.detail}` : ''}</small></li>)}</ul>
+    </details>}
+  </section>
+}
+
 export function ComfortPlanner() {
   const [refresh, setRefresh] = useState(0)
-  return <><ComfortTargets onSaved={() => setRefresh(value => value + 1)} /><PracticePlan refresh={refresh} /></>
+  const bump = () => setRefresh(value => value + 1)
+  return <><ComfortTargets onSaved={bump} /><PracticePlan refresh={refresh} /><BatteryControl onChanged={bump} /></>
 }

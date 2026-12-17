@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ComfortPlanner, type ComfortSettings, type Plan } from './Plan'
+import { BatteryControl, ComfortPlanner, type ComfortSettings, type Control, type Plan } from './Plan'
 
 const settings: ComfortSettings = {
   target_c: 20.5, band_c: 0.5, season: 'auto', cooling_enabled: true, cooling_target_c: 23, setback_enabled: false,
@@ -25,7 +25,54 @@ const plan: Plan = {
   message: 'Practice mode: this is what lifnaEnergy would do. Nothing is sent to your battery, heat pump or EV charger.', settings_saved: false,
 }
 
+const control: Control = {
+  live_commands_allowed: true, battery_enabled: false, paused: false, pause_reason: null, snapshot_taken_at: null,
+  gate: { open: false, reason: 'Battery control is off. Turn it on below when you’re ready.', agent_last_seen: '2026-12-17T20:59:00+00:00', battery_last_seen: '2026-12-17T20:59:00+00:00',
+    checks: { server: true, enabled: false, not_paused: true, agent: true, battery: true } },
+  commands: [],
+}
+
 afterEach(() => vi.unstubAllGlobals())
+
+it('turns battery control on only after confirming, then shows commands', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const calls: [string, any][] = []
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: any) => {
+    calls.push([path, init])
+    if (init?.method === 'PUT') return { ok: true, status: 200, json: async () => ({ ...control, battery_enabled: true,
+      gate: { ...control.gate, open: true, reason: null, checks: { ...control.gate.checks, enabled: true } },
+      commands: [{ id: 'a', action: 'set_charge_slot', params: { start: '23:30', finish: '05:30', target_pct: 90 }, state: 'acknowledged', reason: '', created_at: '2026-12-17T21:01:00+00:00', finished_at: null, detail: 'Read back from the inverter.' }] }) }
+    return { ok: true, status: 200, json: async () => control }
+  }))
+  const host = document.createElement('div'), root = createRoot(host)
+  await act(async () => root.render(<BatteryControl />))
+  expect(host.textContent).toContain('Battery control is off')
+  const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Turn on battery control') as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  const box = host.querySelector('.control-enable input[type=checkbox]') as HTMLInputElement
+  await act(async () => box.click())
+  expect(button.disabled).toBe(false)
+  await act(async () => button.click())
+  const put = calls.find(([, init]) => init?.method === 'PUT')!
+  expect(put[0]).toBe('/api/v1/control/battery')
+  expect(JSON.parse(put[1].body)).toEqual({ enabled: true, confirm: true })
+  expect(host.textContent).toContain('Charge slot 23:30–05:30 up to 90%')
+  expect(host.textContent).toContain('Done, read back from the inverter')
+  expect(host.textContent).toContain('Pause')
+  root.unmount()
+})
+
+it('cannot be turned on while the server disallows it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...control, live_commands_allowed: false,
+    gate: { ...control.gate, reason: 'Live control is turned off on the server.', checks: { ...control.gate.checks, server: false } } }) })))
+  const host = document.createElement('div'), root = createRoot(host)
+  await act(async () => root.render(<BatteryControl />))
+  expect(host.textContent).toContain('ALLOW_LIVE_COMMANDS')
+  const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Turn on battery control') as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  root.unmount()
+})
 
 it('shows the target, the practice plan and saves a new target', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -33,6 +80,7 @@ it('shows the target, the practice plan and saves a new target', async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: any) => {
     calls.push([path, init])
     if (path === '/api/v1/plan') return { ok: true, status: 200, json: async () => plan }
+    if (path === '/api/v1/control') return { ok: true, status: 200, json: async () => control }
     if (init?.method === 'PUT') return { ok: true, status: 200, json: async () => ({ ...JSON.parse(init.body), saved: true }) }
     return { ok: true, status: 200, json: async () => settings }
   }))
@@ -65,7 +113,7 @@ it('shows the target, the practice plan and saves a new target', async () => {
 it('explains when there are no prices', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('fetch', vi.fn(async (path: string) => ({ ok: true, status: 200, json: async () => path === '/api/v1/plan'
-    ? { available: false, message: 'The planner needs Octopus prices for the next day.' } : settings })))
+    ? { available: false, message: 'The planner needs Octopus prices for the next day.' } : path === '/api/v1/control' ? control : settings })))
   const host = document.createElement('div'), root = createRoot(host)
   await act(async () => root.render(<ComfortPlanner />))
   expect(host.textContent).toContain('needs Octopus prices')
