@@ -16,12 +16,12 @@ function setValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-async function render(server: { plugin: LoadedPlugin | null; installed?: boolean }) {
+async function render(server: { plugin: LoadedPlugin | null; installed?: boolean; broken?: string }) {
   const calls: { path: string; method: string; body: any }[] = []
   const fetch = vi.fn().mockImplementation(async (path: string, options: any = {}) => {
     const method = options.method ?? 'GET'; const body = options.body ? JSON.parse(options.body) : undefined
     calls.push({ path, method, body })
-    if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: [], installed_not_enabled: server.installed ? ['org.lifnaenergy.vaillant'] : [] }) }
+    if (path === '/api/v1/plugins') return { ok: true, status: 200, json: async () => ({ plugins: server.plugin ? [server.plugin] : [], unavailable: server.broken ? [{ entry_point: 'org.lifnaenergy.vaillant', package: null, reason: server.broken, missing: server.broken === 'missing' }] : [], installed_not_enabled: server.installed ? ['org.lifnaenergy.vaillant'] : [] }) }
     if (path.endsWith('/credentials')) { server.plugin = { ...server.plugin!, credentials_saved: { username: 't', password: 't' } }; return { ok: true, status: 200, json: async () => ({}) } }
     if (path.endsWith('/readings')) return { ok: true, status: 200, json: async () => ({ readings: [{ device_id: 's:zone:0', metric: 'room_temp_c', value: 20.46, observed_at: '2026-12-17T15:00:00+00:00', quality: 'measured' }] }) }
     if (method === 'PUT') { server.plugin = { ...server.plugin!, enabled: body.enabled ?? server.plugin!.enabled, config: body.config ?? server.plugin!.config, job_state: [{ job: 'live', next_run: 0, running: false, failures: 0, last_success: null, last_error: null }] }; return { ok: true, status: 200, json: async () => server.plugin } }
@@ -66,10 +66,22 @@ it('asks the operator to enable an installed plugin', async () => {
   await act(async () => root.unmount())
 })
 
-it('says a planned integration is not available yet rather than asking to enable it', async () => {
+it('says the running version lacks the integration rather than asking to enable it', async () => {
   const { host, root } = await render({ plugin: null })
-  expect(host.textContent).toContain('planned but not available yet')
+  expect(host.textContent).toContain('does not include this integration yet')
   expect(host.textContent).not.toContain('ENABLED_PLUGINS')
+  await act(async () => root.unmount())
+})
+
+it('treats a listed plugin missing from this server as not included yet', async () => {
+  const { host, root } = await render({ plugin: null, broken: 'missing' })
+  expect(host.textContent).toContain('does not include this integration yet')
+  await act(async () => root.unmount())
+})
+
+it('shows why an enabled plugin failed to load', async () => {
+  const { host, root } = await render({ plugin: null, broken: "No module named 'myPyllant'" })
+  expect(host.textContent).toContain("could not be loaded on this server: No module named 'myPyllant'")
   await act(async () => root.unmount())
 })
 

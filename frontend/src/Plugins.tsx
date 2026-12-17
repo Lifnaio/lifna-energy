@@ -76,6 +76,7 @@ async function send(path: string, method: string, body?: unknown) {
 export function PluginSettings({ pluginId }: { pluginId: string }) {
   const [plugin, setPlugin] = useState<LoadedPlugin | null | undefined>(undefined)
   const [installed, setInstalled] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [config, setConfig] = useState<Record<string, unknown>>({})
   const [readings, setReadings] = useState<Reading[]>([])
@@ -90,6 +91,8 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
       const result = await send('/api/v1/plugins', 'GET')
       const found: LoadedPlugin | undefined = result.plugins.find((item: LoadedPlugin) => item.id === pluginId)
       setInstalled((result.installed_not_enabled ?? []).includes(pluginId))
+      // A plugin that is listed but missing from this server's code is treated like one never released.
+      setLoadError((result.unavailable ?? []).find((item: { entry_point: string; missing?: boolean }) => item.entry_point === pluginId && !item.missing)?.reason ?? null)
       setPlugin(found ?? null)
       if (found) {
         setConfig(current => Object.keys(current).length ? current : defaults(found))
@@ -111,9 +114,11 @@ export function PluginSettings({ pluginId }: { pluginId: string }) {
   }, [plugin])
 
   if (plugin === undefined) return <p role="status">Checking this plugin…</p>
-  if (plugin === null) return <div className="plugin-settings">{installed
+  if (plugin === null) return <div className="plugin-settings">{loadError
+    ? <p>This plugin is listed in <code>ENABLED_PLUGINS</code> but could not be loaded on this server: {loadError}. Check the deploy logs, fix it and redeploy.</p>
+    : installed
     ? <p>This plugin is installed but not turned on for this server. The person who runs this lifnaEnergy installation adds <code>{pluginId}</code> to the <code>ENABLED_PLUGINS</code> setting (comma-separated) and redeploys; then you can connect it here.</p>
-    : <p>This integration is planned but not available yet, so there is nothing to turn on. It will appear here when a release includes it.</p>}</div>
+    : <p>The version of lifnaEnergy running on this server does not include this integration yet, so there is nothing to turn on. If it was released recently, redeploy the server to pick it up.</p>}</div>
 
   const properties = plugin.configuration_schema.properties ?? {}
   const titles = plugin.configuration_schema.secret_titles ?? {}
