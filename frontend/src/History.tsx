@@ -1,3 +1,4 @@
+import { HeatPumpCosts } from './Heating'
 import {useState,useEffect,useRef,useCallback} from 'react'
 import {readData,useRoute,navigate,RouteLink} from './routing'
 import {CostChart} from './CostChart'
@@ -69,6 +70,7 @@ export function HistoricalCosts(){
  <EnergyOverview data={data}/>
  <EnergyCostChart current={cost} previous={previous} compare={route.searchParams.get('compare')==='previous'} onCompare={enabled=>filters({compare:enabled?'previous':'none'})} group={['day','week','month'].includes(route.searchParams.get('group')||'')?route.searchParams.get('group') as 'day'|'week'|'month':period==='year'?'month':'day'} onGroup={group=>filters({group})}/>
  <CostsAndForecast data={data}/>
+ <HeatPumpCosts period={period} date={selected} start={start} importGbp={cost?.import_gbp!=null?Number(cost.import_gbp):null}/>
  <SourceInsights cost={cost} ev={data.ev}/>
  <Disclosure title="Detailed import & export history" hint="Explore interval energy, tariff bands and previous-period charts.">
  <div className="chart-switch" aria-label="Electricity direction"><button aria-pressed={!exporting} onClick={()=>filters({flow:'import'})}>Import</button><button aria-pressed={exporting} onClick={()=>filters({flow:'export'})}>Export</button></div>
