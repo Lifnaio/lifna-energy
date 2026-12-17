@@ -59,6 +59,38 @@ def exclusive_configuration(operation):
         finally:store.finish('configuration',owner,0)
     return wrapped
 
+EV_TYPES={'ELECTRIC_VEHICLES','ELECTRIC_VEHICLE','CHARGE_POINTS','CHARGE_POINT'}
+
+def autofill(store,config=None):
+    """Fill settings Octopus lets us infer, once each, so setup needs only the API key and account number.
+
+    Each key is filled at most once (tracked in `autofilled`), so a later choice in
+    Settings is never overwritten. Payment method can't be read from the public API;
+    most Octopus customers pay by Direct Debit, so that is assumed and shown as such.
+    """
+    config=dict(config if config is not None else store.get('config',default={}))
+    done=set(config.get('autofilled',[]));changed=False
+    properties=store.get('properties',default=[])
+    active=[p for p in properties if not p.get('moved_out_at')]
+    if not config.get('property_id') and len(active)==1 and 'property_id' not in done:
+        config['property_id']=active[0]['id'];done.add('property_id');changed=True
+    points=selected_points(properties,config)
+    if config.get('payment_method','unknown')=='unknown' and 'payment_method' not in done:
+        config['payment_method']='DIRECT_DEBIT';done.add('payment_method');changed=True
+    if config.get('billing_policy','unknown')=='unknown' and 'billing_policy' not in done and points:
+        now=datetime.now(timezone.utc)
+        tariffs=[agreement_at(p,now) or '' for p in points if not p['is_export']]
+        if tariffs:
+            smart=any(any(m in t.upper() for m in ('INTELLI','IOG-')) for t in tariffs)
+            config['billing_policy']='intelligent-unallocated' if smart else 'published-meter'
+            done.add('billing_policy');changed=True
+    evs=[d for d in store.get('devices',default=[]) if (d.get('type') or '').upper() in EV_TYPES]
+    if not config.get('device_id') and len(evs)==1 and 'device_id' not in done:
+        config['device_id']=evs[0]['id'];done.add('device_id');changed=True
+    if changed:
+        config['autofilled']=sorted(done);store.put('config',config)
+    return config
+
 @exclusive_configuration
 def connect(household,number,key):
     # Verify first: a mistyped replacement never overwrites a working key.
@@ -84,7 +116,7 @@ def connect(household,number,key):
     if not config.get('property_id') and len(active)==1: config['property_id']=active[0]['id']
     config.setdefault('backfill_days',90);config.setdefault('sync_minutes',60);config.setdefault('overlap_days',7)
     config.setdefault('billing_policy','unknown');config.setdefault('payment_method','unknown')
-    store.put('config',config)
+    store.put('config',config);config=autofill(store,config)
     store.put('health',{'connected':True,'state':'queued' if config.get('property_id') else 'select_property','message':'Credentials verified. Select your property, then allow initial sync to finish.','last_success':None})
     store.schedule('meter');store.schedule('dispatch')
     return status(household)
@@ -108,7 +140,7 @@ def configure(household,changes):
     if changes.get('off_peak_start') == changes.get('off_peak_end') and changes.get('off_peak_start'):
         raise ValueError('Off-peak start and end must differ.')
     changed=old.get('property_id')!=changes.get('property_id')
-    store.put('config',{**old,**changes})
+    store.put('config',{**old,**changes,'autofilled':old.get('autofilled',[])})
     if changed or changes.get('backfill_days',90)>old.get('backfill_days',90): store.put('cursor',{})
     if old.get('device_id')!=changes.get('device_id'): store.put('dispatch',{'state':'awaiting_sync','slots':[]})
     store.schedule('meter',True);store.schedule('dispatch')
@@ -151,9 +183,7 @@ def sync_meter(household,owner,window=None):
     saved,transport,gql=clients(household);store=Store(household)
     config=store.get('config',default={});previous=store.get('health',default={})
     properties=discover(transport,saved['account_number']);store.put('properties',properties)
-    active=[p for p in properties if not p.get('moved_out_at')]
-    if not config.get('property_id') and len(active)==1:
-        config['property_id']=active[0]['id'];store.put('config',config)
+    config=autofill(store,config)
     points=selected_points(properties,config)
     if not points:
         store.put('health',{**previous,'connected':True,'state':'select_property','message':'Select a property with electricity meters.'});return
@@ -229,7 +259,7 @@ def sync_dispatch(household,owner):
         store.put('device_health',{'state':'unavailable','codes':errors});return
     devices=[{'id':str(d['id']),'name':d.get('name') or 'Registered device','type':d.get('deviceType')} for d in raw if d and d.get('id')]
     store.put('devices',devices);store.put('device_health',{'state':'partial' if errors else 'available' if devices else 'no_devices','codes':errors})
-    device=store.get('config',default={}).get('device_id')
+    device=autofill(store).get('device_id')
     if not device or device not in {d['id'] for d in devices}: return
     store.heartbeat('dispatch',owner)
     data,errors=gql.query(DISPATCHES,{'device':device})

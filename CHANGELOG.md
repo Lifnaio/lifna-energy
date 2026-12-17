@@ -4,6 +4,21 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Octopus setup needs only the account number and API key. The property, EV
+  charger (when there is exactly one), billing arrangement and payment method
+  (Direct Debit assumed) are filled in from the account, once each, so a later
+  change in Settings is never overwritten. Settings show what was found, with
+  the manual options folded under "Change detected settings".
+
+### Added
+
+- Tariff and price history in Octopus settings
+  (`GET /api/v1/integrations/octopus/tariff-history`): every tariff agreement
+  with its dated unit-rate and standing-charge changes, or monthly averages for
+  half-hourly tariffs such as Agile.
+
 ### Fixed
 
 - Plugin readings in Settings are grouped by device with readable names (for
