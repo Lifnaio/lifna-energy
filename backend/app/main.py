@@ -11,6 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Literal
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from .integrations.octopus_platform import service as octopus_service
 from .integrations.octopus_platform.transport import ProviderError
 from .integrations.octopus_platform.extension import OctopusExtension
@@ -48,6 +50,10 @@ async def lifespan(_app: FastAPI):
                  asyncio.create_task(plugin_worker(stop, plugin_registry()))]
         if is_home_install():
             tasks.append(asyncio.create_task(push_loop(stop)))
+        from types import SimpleNamespace
+        from .automation_plan import planner_loop
+        tasks.append(asyncio.create_task(planner_loop(
+            stop, lambda household_id: weather_integration_for_account(SimpleNamespace(id=household_id)))))
     yield
     stop.set()
     for task in tasks:
@@ -742,12 +748,72 @@ def advice(lifna_session: str | None = Cookie(default=None)) -> dict:
             logging.getLogger(__name__).exception("advice input failed")
             return fallback
     weather_source = weather_integration_for_account(account)
-    return build(heating=attempt(lambda: heating_summary_for(account.id), {"connected": False}),
+    from .automation_plan import load_settings
+    comfort_settings_saved, saved = load_settings(account.id)
+    return build(settings=asdict(comfort_settings_saved) if saved else None, heating=attempt(lambda: heating_summary_for(account.id), {"connected": False}),
                  battery=attempt(lambda: solar_battery_values(account.id), {"connected": False}),
                  overview=attempt(lambda: octopus_service.overview(account.id), {}),
                  today=attempt(lambda: today_so_far(account.id), None),
                  weather=attempt(weather_source.current, {}),
                  daily=attempt(weather_source.daily_forecast, {"available": False}))
+
+
+class OctopusEvent(BaseModel):
+    kind: Literal["saving_session", "happy_hour"]
+    start: datetime
+    end: datetime
+
+
+class ComfortSettingsBody(BaseModel):
+    target_c: float = Field(ge=15, le=25)
+    band_c: float = Field(default=0.5, ge=0.2, le=1.5)
+    season: Literal["auto", "heating", "cooling", "off"] = "auto"
+    cooling_enabled: bool = True
+    cooling_target_c: float = Field(default=23.0, ge=20, le=28)
+    setback_enabled: bool = False
+    setback_start: str = Field(default="22:30", pattern=r"^([01]\d|2[0-3]):[03]0$")
+    setback_end: str = Field(default="06:30", pattern=r"^([01]\d|2[0-3]):[03]0$")
+    setback_c: float = Field(default=18.5, ge=12, le=22)
+    battery_capacity_kwh: float = Field(default=9.5, ge=1, le=60)
+    battery_max_kw: float = Field(default=3.0, ge=0.5, le=12)
+    battery_reserve_pct: float = Field(default=10, ge=4, le=100)
+    hot_water_kwh: float = Field(default=2.5, ge=0, le=10)
+    events: list[OctopusEvent] = Field(default_factory=list, max_length=30)
+
+
+@app.get("/api/v1/comfort/settings")
+def comfort_settings(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """The household's comfort target and planner settings, or the defaults if none are saved."""
+    from .automation_plan import load_settings, settings_view
+    return settings_view(*load_settings(require_account(lifna_session).id))
+
+
+@app.put("/api/v1/comfort/settings")
+def save_comfort_settings(body: ComfortSettingsBody, lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .automation_plan import ComfortSettings, load_settings, save_settings, settings_view
+    account = require_account(lifna_session)
+    if body.cooling_target_c < body.target_c + 1:
+        raise HTTPException(status_code=400, detail="Set the cooling target at least 1° above the heating target.")
+    events = []
+    for event in body.events:
+        start, end = (event.start if event.start.tzinfo else event.start.replace(tzinfo=timezone.utc)), \
+            (event.end if event.end.tzinfo else event.end.replace(tzinfo=timezone.utc))
+        if end <= start or end - start > timedelta(hours=6):
+            raise HTTPException(status_code=400, detail="Each Octopus event must end after it starts and last at most 6 hours.")
+        events.append({"kind": event.kind, "start": start.astimezone(timezone.utc).isoformat(),
+                       "end": end.astimezone(timezone.utc).isoformat()})
+    save_settings(account.id, ComfortSettings(**{**body.model_dump(exclude={"events"}), "events": tuple(events)}))
+    return settings_view(*load_settings(account.id))
+
+
+@app.get("/api/v1/plan")
+def automation_plan(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Practice mode: what lifnaEnergy would do over the next 24 hours, and why. Sends nothing."""
+    from .automation_plan import load_settings, plan_for
+    account = require_account(lifna_session)
+    _, saved = load_settings(account.id)
+    plan = plan_for(account.id, weather_integration_for_account(account))
+    return {**plan, "settings_saved": saved}
 
 
 @app.get("/api/v1/weather/location")

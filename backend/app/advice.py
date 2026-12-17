@@ -79,7 +79,8 @@ def price_windows(schedule: list[dict]) -> dict | None:
             if peak and _local(peak[-1]["end"]) - _local(peak[0]["start"]) <= timedelta(hours=6) else None}
 
 
-def comfort(heating: dict, weather: dict, now: datetime) -> dict:
+def comfort(heating: dict, weather: dict, now: datetime, settings: dict | None = None) -> dict:
+    """Room temperature against the target: the one set in lifnaEnergy, else the heat pump's own."""
     zones = [z for z in (heating or {}).get("zones", []) if isinstance(z.get("temperature_c"), (int, float))]
     if not zones:
         return {"state": "unknown", "message": "Connect your heat pump to see room temperatures."}
@@ -94,16 +95,20 @@ def comfort(heating: dict, weather: dict, now: datetime) -> dict:
     cooling_today = any(m.get("mode") == "Cooling" and m.get("electric_kwh") for m in today.get("modes") or [])
     season = "cooling" if cooling_today or (outside is not None and outside >= 22) else "heating"
     stale = all(z.get("stale") for z in zones)
+    band = COMFORT_BAND_C
+    if settings:
+        target = settings["cooling_target_c"] if season == "cooling" and settings.get("cooling_enabled") else settings["target_c"]
+        band = settings.get("band_c") or COMFORT_BAND_C
     if target is None:
         state, message = "unknown", f"{temperature:.1f}° inside. Set a target on the heat pump to track comfort."
-    elif temperature < target - COMFORT_BAND_C:
+    elif temperature < target - band:
         state, message = "cool", f"{target - temperature:.1f}° below your {target:.1f}° target."
-    elif temperature > target + COMFORT_BAND_C:
+    elif temperature > target + band:
         state, message = "warm", f"{temperature - target:.1f}° above your {target:.1f}° target."
     else:
-        state, message = "comfortable", f"Within {COMFORT_BAND_C}° of your {target:.1f}° target."
+        state, message = "comfortable", f"Within {band:g}° of your {target:.1f}° target."
     return {"state": state, "temperature_c": temperature, "target_c": target, "outdoor_c": outside, "season": season,
-            "stale": stale, "message": message,
+            "stale": stale, "message": message, "target_source": "lifna" if settings else "heat_pump",
             "rooms": [{"name": z.get("name"), "temperature_c": z["temperature_c"], "target_c": z.get("target_c")} for z in zones]}
 
 
@@ -227,9 +232,9 @@ def suggestions(*, comfort_view: dict, windows: dict | None, current_pence: floa
 
 
 def build(*, heating: dict, battery: dict, overview: dict, weather: dict, daily: dict, now: datetime | None = None,
-          today: dict | None = None) -> dict:
+          settings: dict | None = None, today: dict | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
-    comfort_view = comfort(heating or {}, weather or {}, now)
+    comfort_view = comfort(heating or {}, weather or {}, now, settings)
     windows = price_windows(_import_schedule(overview))
     current = _current_price(overview)
     price = None
