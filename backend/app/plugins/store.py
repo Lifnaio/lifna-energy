@@ -230,3 +230,33 @@ class PluginStore:
                      "value": row.value if row.value is not None else row.text_value,
                      "observed_at": row.observed_at.isoformat(), "quality": row.quality}
                     for row in db.scalars(query)]
+
+    def readings_between(self, household_id: int, metrics: Iterable[str], start: datetime, end: datetime) -> list[dict]:
+        """Readings of the given metrics from every plugin, with start < observed_at <= end."""
+        query = (select(ReadingRecord).where(ReadingRecord.household_id == household_id,
+                                             ReadingRecord.metric.in_(list(metrics)),
+                                             ReadingRecord.observed_at > start, ReadingRecord.observed_at <= end)
+                 .order_by(ReadingRecord.observed_at))
+        with self.sessions() as db:
+            return [{"plugin_id": row.plugin_id, "device_id": row.device_id, "metric": row.metric, "value": row.value,
+                     "observed_at": _aware(row.observed_at)} for row in db.scalars(query) if row.value is not None]
+
+    def latest_for_household(self, household_id: int) -> list[dict]:
+        """The newest reading of each device and metric across every plugin."""
+        newest = (select(ReadingRecord.plugin_id, ReadingRecord.device_id, ReadingRecord.metric,
+                         func.max(ReadingRecord.observed_at).label("at"))
+                  .where(ReadingRecord.household_id == household_id)
+                  .group_by(ReadingRecord.plugin_id, ReadingRecord.device_id, ReadingRecord.metric).subquery())
+        query = select(ReadingRecord).join(newest, and_(
+            ReadingRecord.plugin_id == newest.c.plugin_id, ReadingRecord.device_id == newest.c.device_id,
+            ReadingRecord.metric == newest.c.metric, ReadingRecord.observed_at == newest.c.at)
+        ).where(ReadingRecord.household_id == household_id)
+        with self.sessions() as db:
+            return [{"plugin_id": row.plugin_id, "device_id": row.device_id, "metric": row.metric,
+                     "value": row.value if row.value is not None else row.text_value,
+                     "observed_at": _aware(row.observed_at)} for row in db.scalars(query)]
+
+
+def _aware(value: datetime) -> datetime:
+    # SQLite returns naive datetimes; every stored reading is UTC.
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)

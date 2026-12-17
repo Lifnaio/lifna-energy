@@ -4,6 +4,18 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Heating page shows the heat pump when Vaillant is connected: room, outdoor,
+  hot water and flow temperatures, current power, today's electricity, heat,
+  efficiency (COP) and cost, and a seven-day table. Without a heat pump the
+  page is unchanged.
+- Costs page has a "Heat pump" card for the selected period: Vaillant's hourly
+  electricity priced at the Octopus import rate for each half-hour, its share
+  of import cost, heat delivered, COP and cost per mode. It is an estimate
+  included in import cost, not added to it.
+- `GET /api/v1/heating` and `GET /api/v1/heating/costs`.
+
 ### Changed
 
 - Octopus settings trimmed further: under "Change detected settings" only the EV

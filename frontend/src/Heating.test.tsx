@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import {act} from 'react'
+import {createRoot} from 'react-dom/client'
+import {afterEach,expect,it,vi} from 'vitest'
+import {HeatPumpCosts,HeatPumpPanel,costText} from './Heating'
+
+const fresh={observed_at:'2026-12-17T15:30:00Z',stale:false}
+const summary={connected:true,zones:[{name:'Living room',temperature_c:20.5,target_c:21,...fresh}],
+ outdoor:{value:4.2,...fresh},flow:{value:38,...fresh},hot_water:{temperature:{value:48,...fresh},target:{value:50,...fresh}},power_w:820,
+ days:[{date:'2026-12-17',electric_kwh:0.83,heat_kwh:3.02,cop:3.64,cost_gbp:0.21,unpriced_kwh:0,modes:[{mode:'Heating',electric_kwh:0.83,heat_kwh:3.02}]},
+  {date:'2026-12-16',electric_kwh:null,heat_kwh:null,cop:null,cost_gbp:null,unpriced_kwh:0,modes:[]}],energy_through:'2026-12-17T15:00:00Z'}
+
+function stubFetch(body:unknown){vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>body})))}
+async function render(node:React.ReactNode){
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+ const host=document.createElement('div'),root=createRoot(host)
+ await act(async()=>root.render(node))
+ return {host,root}
+}
+afterEach(()=>vi.unstubAllGlobals())
+
+it('shows live Vaillant readings, today and the last seven days',async()=>{
+ stubFetch(summary)
+ const {host,root}=await render(<HeatPumpPanel fallback={<p>not connected</p>}/>)
+ expect(host.textContent).toContain('Living room')
+ expect(host.textContent).toContain('20.5°C')
+ expect(host.textContent).toContain('Target 21.0°C')
+ expect(host.textContent).toContain('820 W')
+ expect(host.textContent).toContain('3.6')
+ expect(host.textContent).toContain('£0.21')
+ expect(host.querySelectorAll('.hp-days tbody tr').length).toBe(2)
+ expect(host.textContent).not.toContain('not connected')
+ await act(async()=>root.unmount())
+})
+
+it('falls back to the existing screen when no heat pump is connected',async()=>{
+ stubFetch({connected:false})
+ const {host,root}=await render(<HeatPumpPanel fallback={<p>not connected</p>}/>)
+ expect(host.textContent).toBe('not connected')
+ await act(async()=>root.unmount())
+})
+
+it('shows heat pump cost for the period as a share of import cost',async()=>{
+ stubFetch({connected:true,electric_kwh:10,heat_kwh:35,cop:3.5,cost_gbp:2.5,unpriced_kwh:0,average_pence:25,energy_through:'2026-12-17T15:00:00Z',
+  modes:[{mode:'Heating',electric_kwh:8,heat_kwh:30,cost_gbp:2},{mode:'Hot water',electric_kwh:2,heat_kwh:5,cost_gbp:0.5}]})
+ const {host,root}=await render(<HeatPumpCosts period="week" date="2026-12-17" importGbp={10}/>)
+ expect(host.textContent).toContain('£2.50')
+ expect(host.textContent).toContain('About 25% of your import cost')
+ expect(host.textContent).toContain('Average 25.0p/kWh')
+ expect(host.textContent).toContain('Hot water: £0.50')
+ expect(String((globalThis.fetch as any).mock.calls[0][0])).toBe('/api/v1/heating/costs?period=week&date=2026-12-17')
+ await act(async()=>root.unmount())
+})
+
+it('hides the cost card without a heat pump and labels unpriced energy',async()=>{
+ stubFetch({connected:false})
+ const {host,root}=await render(<HeatPumpCosts period="day" date="2026-12-17"/>)
+ expect(host.textContent).toBe('')
+ expect(costText(null,1.2)).toBe('No rates yet')
+ expect(costText(1,0.5)).toBe('£1.00 + 0.5 kWh unpriced')
+ await act(async()=>root.unmount())
+})

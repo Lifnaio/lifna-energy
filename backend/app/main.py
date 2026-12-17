@@ -457,6 +457,25 @@ def automation() -> dict:
             "message": "Monitoring only until supported controls are configured and explicitly enabled."}
 
 
+@app.get("/api/v1/heating")
+def heating_summary(lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .heating import summary
+    return summary(require_account(lifna_session).id)
+
+
+@app.get("/api/v1/heating/costs")
+def heating_costs(period: str = "today", date: str | None = None, start: str | None = None,
+                  lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .heating import costs_between
+    from .integrations.octopus_platform.policy import bounds
+    account = require_account(lifna_session)
+    try:
+        begin, end = bounds(period, date, from_date=start)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return costs_between(account.id, begin, end)
+
+
 @app.get("/api/v1/weather")
 def weather(lifna_session: str | None = Cookie(default=None)) -> dict:
     """Returns real forecast data only when private coordinates are configured."""
