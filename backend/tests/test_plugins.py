@@ -122,6 +122,7 @@ class LoaderTests(unittest.TestCase):
         point.load.assert_not_called()
         self.assertEqual(registry.all(), [])
         self.assertIn("no installed package", registry.errors[0].reason)
+        self.assertTrue(registry.errors[0].missing)
 
     def test_empty_setting_loads_nothing_and_star_loads_all(self):
         points = [entry_point("org.example.meter", "FakePlugin")]

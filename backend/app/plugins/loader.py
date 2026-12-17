@@ -45,6 +45,8 @@ class PluginLoadError:
     entry_point: str
     distribution: str | None
     reason: str
+    # True when ENABLED_PLUGINS names an id that this server's code and packages do not provide.
+    missing: bool = False
 
 
 def parse_enabled(value: str) -> set[str] | None:
@@ -83,7 +85,8 @@ class PluginRegistry:
             self._plugins[plugin.manifest.id] = LoadedPlugin(plugin, distribution, version)
         if wanted:
             for missing in sorted(wanted - {point.name for point in points}):
-                self.errors.append(PluginLoadError(missing, None, "Listed in ENABLED_PLUGINS but no installed package provides it"))
+                self.errors.append(PluginLoadError(missing, None, "Listed in ENABLED_PLUGINS but no installed package provides it",
+                                                   missing=True))
         return self
 
     def _instantiate(self, point: metadata.EntryPoint) -> Plugin:

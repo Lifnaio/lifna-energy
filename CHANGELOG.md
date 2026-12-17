@@ -40,6 +40,10 @@ All notable changes are documented here.
 
 ### Fixed
 
+- An integration page now explains when the server's running version doesn't
+  include that integration yet (redeploy to pick it up), or shows the load error
+  when a plugin in `ENABLED_PLUGINS` failed to load, instead of calling it
+  "planned".
 - Plugin readings in Settings are grouped by device with readable names (for
   Vaillant: system, room, hot water, and each heat generator by mode such as
   "heating" or "hot water"). Hourly energy rows show the hour they cover.
