@@ -6,6 +6,13 @@ All notable changes are documented here.
 
 ### Changed
 
+- Octopus settings trimmed further: under "Change detected settings" only the EV
+  charger and payment method remain (plus property when there are several).
+  Billing arrangement is no longer shown (it comes from the tariff). Charger
+  power, solar size, manual off-peak hours, tariff fallback and sync settings
+  sit under "More options". Households already connected get detected settings
+  the next time the page loads, without waiting for a sync.
+
 - Octopus setup needs only the account number and API key. The property, EV
   charger (when there is exactly one), billing arrangement and payment method
   (Direct Debit assumed) are filled in from the account, once each, so a later
