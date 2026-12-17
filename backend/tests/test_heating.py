@@ -202,3 +202,19 @@ class HeatingSummaryTests(unittest.TestCase):
 
     def test_no_heat_pump_data(self):
         self.assertEqual(summary(2, NOW, store=self.store, pricer=FlatPricer()), {"connected": False})
+
+
+class TemperatureSeriesTests(unittest.TestCase):
+    def test_averages_rooms_into_quarter_hours(self):
+        from datetime import datetime, timezone
+        from app.heating import temperatures
+
+        class FakeStore:
+            def readings_between(self, household_id, metrics, start, end):
+                at = datetime(2026, 12, 17, 15, 7, tzinfo=timezone.utc)
+                return [{"metric": "room_temp_c", "value": 20.0, "observed_at": at},
+                        {"metric": "room_temp_c", "value": 21.0, "observed_at": at},
+                        {"metric": "room_setpoint_c", "value": 21.0, "observed_at": at},
+                        {"metric": "outdoor_temp_c", "value": 4.5, "observed_at": at}]
+        result = temperatures(1, datetime(2026, 12, 17, 16, tzinfo=timezone.utc), FakeStore())
+        self.assertEqual(result["points"], [{"at": "2026-12-17T15:00:00+00:00", "inside": 20.5, "target": 21.0, "outdoor": 4.5}])

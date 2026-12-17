@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { EnergyNow, SolarBatteryView, batteryText, gridText, isLive } from './SolarBattery'
+import { EnergyNow, SolarBatteryView, batteryColour, batteryText, gridText, isLive, sourceShares } from './SolarBattery'
 
 const NOW = Date.parse('2026-12-17T18:40:00Z')
 const values = { solar_power_w: 1180, battery_soc_pct: 72.4, battery_power_w: -900, grid_power_w: -250, home_power_w: 640, solar_today_kwh: 3.2 }
@@ -29,10 +29,12 @@ it('shows live grid, solar, battery, home and the flow', async () => {
   expect(host.textContent).toContain('Live')
   expect(host.textContent).toContain('1.18 kW')
   expect(host.textContent).toContain('72%')
-  expect(host.textContent).toContain('Charging 900 W')
-  expect(host.querySelector('.grid-export')?.textContent).toContain('250 W')
-  expect(host.querySelector('.grid-import')?.textContent).toContain('0 W')
-  expect(host.textContent).toContain('solar 3.2 kWh')
+  expect(host.textContent).toContain('Battery · 900 W in')
+  expect(host.textContent).toContain('Grid · exporting')
+  expect(host.querySelector('.node-grid')?.textContent).toContain('250 W')
+  expect(host.querySelector('.chip-solar')?.textContent).toBe('Solar3.2 kWh')
+  // 640 W home use, all of it from 1.18 kW of solar.
+  expect(host.querySelector('.source-split')?.textContent).toContain('Solar 100%')
   // Solar flows to the home, the home charges the battery and exports to the grid.
   expect(host.querySelectorAll('.energy-flow-line.active').length).toBe(3)
   expect(host.querySelector('svg')?.getAttribute('aria-label')).toContain('grid exporting 250 w')
@@ -90,4 +92,17 @@ it('draws the day and moves between days', async () => {
   expect((host.querySelector('.day-nav button') as HTMLButtonElement).disabled).toBe(true)  // first day with readings
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
+})
+
+it('splits home power by source, solar first', () => {
+  expect(sourceShares({ solar_power_w: 500, battery_power_w: 1000, grid_power_w: 500, home_power_w: 2000 })).toEqual([
+    { key: 'solar', label: 'Solar', pct: 25 }, { key: 'battery', label: 'Battery', pct: 50 }, { key: 'grid', label: 'Grid', pct: 25 }])
+  expect(sourceShares({ grid_power_w: 3840, home_power_w: 3800 })).toEqual([{ key: 'grid', label: 'Grid', pct: 100 }])
+  expect(sourceShares({ home_power_w: 5 })).toEqual([])
+})
+
+it('colours the battery by charge', () => {
+  expect(batteryColour(4)).toBe('#ef4444')
+  expect(batteryColour(46)).toBe('#f59e0b')
+  expect(batteryColour(80)).toBe('#10b981')
 })

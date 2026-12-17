@@ -61,3 +61,11 @@ it('shows net cost per day after export income',async()=>{
  expect(rows[1]).toContain('Awaiting')
  await act(async()=>root.unmount());vi.unstubAllGlobals()
 })
+
+it('marks today and this month as still filling up', async () => {
+ const { isPartial } = await import('./Usage')
+ expect(isPartial({ key: '2026-12-17', label: 'Thu', kwh: '1' }, 'day', '2026-12-17')).toBe(true)
+ expect(isPartial({ key: '2026-12-16', label: 'Wed', kwh: '1' }, 'day', '2026-12-17')).toBe(false)
+ expect(isPartial({ key: '2026-12', label: 'Dec', kwh: '1' }, 'month', '2026-12-17')).toBe(true)
+ expect(isPartial({ key: 'a', label: '00:00', kwh: '1' }, 'half_hour', '2026-12-17')).toBe(false)
+})

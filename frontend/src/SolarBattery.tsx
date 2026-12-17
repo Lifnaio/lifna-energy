@@ -31,46 +31,94 @@ export function isLive(data: SolarBatteryData | null, now = Date.now()) {
   return !!data && data.connected && now - Date.parse(data.observed_at) <= LIVE_FOR_MS
 }
 
+type NodeKey = 'solar' | 'battery' | 'grid' | 'home'
 type Node = { x: number; y: number; label: string; colour: string }
-const NODES: Record<'solar' | 'battery' | 'grid' | 'home', Node> = {
-  solar: { x: 180, y: 42, label: 'Solar', colour: '#d97706' },
-  battery: { x: 62, y: 178, label: 'Battery', colour: '#4f46e5' },
-  grid: { x: 298, y: 178, label: 'Grid', colour: '#dc2626' },
-  home: { x: 180, y: 128, label: 'Home', colour: '#0f766e' },
+const NODES: Record<NodeKey, Node> = {
+  solar: { x: 200, y: 38, label: 'Solar', colour: '#f59e0b' },
+  grid: { x: 58, y: 140, label: 'Grid', colour: '#64748b' },
+  battery: { x: 342, y: 140, label: 'Battery', colour: '#6366f1' },
+  home: { x: 200, y: 140, label: 'Home', colour: '#7c3aed' },
+}
+const NODE_R = 30
+
+export function batteryColour(soc?: number) {
+  if (soc === undefined) return '#94a3b8'
+  return soc < 20 ? '#ef4444' : soc < 50 ? '#f59e0b' : '#10b981'
 }
 
-/** One line between a source and the home; the arrow shows which way power moves. */
-function Flow({ from, watts, towardHome }: { from: keyof typeof NODES; watts?: number; towardHome: boolean }) {
+/** A line between a source and the home; moving dots show which way power goes and how much. */
+function Flow({ from, watts, towardHome }: { from: Exclude<NodeKey, 'home'>; watts?: number; towardHome: boolean }) {
   const a = NODES[from], b = NODES.home
   const active = watts !== undefined && Math.abs(watts) >= QUIET_W
-  const [start, end] = towardHome ? [a, b] : [b, a]
-  // Stop short of the circles so the arrow head is visible.
-  const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy), r = 30
-  const x1 = start.x + dx / length * r, y1 = start.y + dy / length * r, x2 = end.x - dx / length * (r + 4), y2 = end.y - dy / length * (r + 4)
-  return <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={active ? a.colour : '#cbd5e1'} strokeWidth={active ? 3 : 2}
-    strokeDasharray={active ? undefined : '4 4'} markerEnd={active ? `url(#arrow-${from})` : undefined}
-    className={active ? 'energy-flow-line active' : 'energy-flow-line'} />
+  const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy)
+  const ax = a.x + dx / length * (NODE_R + 4), ay = a.y + dy / length * (NODE_R + 4)
+  const bx = b.x - dx / length * (NODE_R + 4), by = b.y - dy / length * (NODE_R + 4)
+  const d = towardHome ? `M${ax},${ay} L${bx},${by}` : `M${bx},${by} L${ax},${ay}`
+  // Faster dots for more power: 0.6 s at 5 kW and above, 2.4 s near zero.
+  const speed = active ? Math.max(.6, 2.4 - Math.abs(watts!) / 5000 * 1.8) : 0
+  return <g className={active ? 'energy-flow-line active' : 'energy-flow-line'}>
+    <path d={d} stroke={active ? a.colour : '#e2e8f0'} strokeOpacity={active ? .25 : 1} strokeWidth="4" strokeLinecap="round" fill="none" />
+    {active && <path d={d} className="flow-dots" stroke={a.colour} strokeWidth="5" strokeLinecap="round" fill="none"
+      strokeDasharray="0.1 18" style={{ animationDuration: `${speed}s` }} />}
+  </g>
+}
+
+const ICONS: Record<NodeKey, string> = {
+  solar: 'M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z',
+  grid: 'M8 21l4-18l4 18M6 8h12M5 13h14M9.5 13l5 8M14.5 13l-5 8',
+  home: 'M3 11l9-7l9 7M5 10v10h14V10M10 20v-6h4v6',
+  battery: '',
 }
 
 export function EnergyFlow({ values }: { values: Record<string, number> }) {
   const v = values
-  const bubble = (key: keyof typeof NODES, text: string) => {
+  const soc = v.battery_soc_pct
+  const node = (key: NodeKey, value: string, status?: string) => {
     const n = NODES[key]
-    return <g key={key}><circle cx={n.x} cy={n.y} r="30" fill="#fff" stroke={n.colour} strokeWidth="2.5" />
-      <text x={n.x} y={n.y - 3} textAnchor="middle" className="energy-flow-label">{n.label}</text>
-      <text x={n.x} y={n.y + 13} textAnchor="middle" className="energy-flow-value">{text}</text></g>
+    return <g key={key} className={`flow-node node-${key}`}>
+      <circle cx={n.x} cy={n.y} r={NODE_R} fill="#fff" stroke={key === 'home' ? n.colour : '#e2e8f0'} strokeWidth={key === 'home' ? 2.5 : 1.5} />
+      {key === 'battery' ? <g transform={`translate(${n.x - 9},${n.y - 15})`}>
+        <rect x="5" y="0" width="8" height="3" rx="1" fill="#94a3b8" />
+        <rect x="0" y="3" width="18" height="27" rx="4" fill="none" stroke="#94a3b8" strokeWidth="2" />
+        <rect className="battery-fill" x="3" y={6 + 21 * (1 - (soc ?? 0) / 100)} width="12" height={21 * (soc ?? 0) / 100} rx="2" fill={batteryColour(soc)} />
+      </g> : <g transform={`translate(${n.x - 12},${n.y - 12})`}><path d={ICONS[key]} fill="none" stroke={n.colour} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></g>}
+      {key === 'solar' ? <>
+        {/* Beside the sun, so the line down to the home stays clear. */}
+        <text x={n.x + NODE_R + 12} y={n.y + 2} textAnchor="start" className="energy-flow-value">{value}</text>
+        <text x={n.x + NODE_R + 12} y={n.y + 17} textAnchor="start" className="energy-flow-label">{status ?? n.label}</text>
+      </> : <>
+        <text x={n.x} y={n.y + NODE_R + 18} textAnchor="middle" className="energy-flow-value">{value}</text>
+        <text x={n.x} y={n.y + NODE_R + 33} textAnchor="middle" className="energy-flow-label">{status ?? n.label}</text>
+      </>}
+    </g>
   }
-  return <svg className="energy-flow" viewBox="0 0 360 220" role="img"
+  const grid = v.grid_power_w
+  const gridStatus = grid === undefined ? 'Grid' : Math.abs(grid) < QUIET_W ? 'Grid · idle' : grid > 0 ? 'Grid · importing' : 'Grid · exporting'
+  const battery = v.battery_power_w
+  const batteryStatus = battery === undefined || Math.abs(battery) < QUIET_W ? 'Battery · idle' : battery > 0 ? `Battery · ${power(battery)} out` : `Battery · ${power(battery)} in`
+  return <svg className="energy-flow" viewBox="0 0 400 210" role="img"
     aria-label={`Solar ${power(v.solar_power_w)}, battery ${batteryText(v.battery_power_w).toLowerCase()}, grid ${gridText(v.grid_power_w).toLowerCase()}, home using ${power(v.home_power_w)}`}>
-    <defs>{(['solar', 'battery', 'grid'] as const).map(key => <marker key={key} id={`arrow-${key}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill={NODES[key].colour} /></marker>)}</defs>
     <Flow from="solar" watts={v.solar_power_w} towardHome />
-    <Flow from="battery" watts={v.battery_power_w} towardHome={(v.battery_power_w ?? 0) > 0} />
-    <Flow from="grid" watts={v.grid_power_w} towardHome={(v.grid_power_w ?? 0) > 0} />
-    {bubble('solar', power(v.solar_power_w))}
-    {bubble('battery', v.battery_soc_pct === undefined ? power(v.battery_power_w) : `${Math.round(v.battery_soc_pct)}%`)}
-    {bubble('grid', power(v.grid_power_w))}
-    {bubble('home', power(v.home_power_w))}
+    <Flow from="grid" watts={grid} towardHome={(grid ?? 0) > 0} />
+    <Flow from="battery" watts={battery} towardHome={(battery ?? 0) > 0} />
+    {node('solar', power(v.solar_power_w), 'Solar')}
+    {node('grid', power(grid), gridStatus)}
+    {node('battery', soc === undefined ? power(battery) : `${Math.round(soc)}%`, batteryStatus)}
+    {node('home', power(v.home_power_w), 'Home use')}
   </svg>
+}
+
+/** Where the home's power is coming from right now, as shares of one bar. */
+export function sourceShares(v: Record<string, number>) {
+  const solar = Math.max(0, v.solar_power_w ?? 0)
+  const battery = Math.max(0, v.battery_power_w ?? 0)
+  const grid = Math.max(0, v.grid_power_w ?? 0)
+  const home = v.home_power_w ?? solar + battery + grid
+  if (home < QUIET_W) return []
+  // Solar first, then battery, then grid; solar beyond the home's needs is charging or exporting.
+  const fromSolar = Math.min(solar, home), fromBattery = Math.min(battery, home - fromSolar), fromGrid = Math.max(0, home - fromSolar - fromBattery)
+  return ([['solar', 'Solar', fromSolar], ['battery', 'Battery', fromBattery], ['grid', 'Grid', fromGrid]] as const)
+    .filter(([, , w]) => w >= QUIET_W).map(([key, label, w]) => ({ key, label, pct: Math.round(w / home * 100) }))
 }
 
 export function SolarBatteryView({ data, now = Date.now() }: { data: SolarBatteryData; now?: number }) {
@@ -78,22 +126,26 @@ export function SolarBatteryView({ data, now = Date.now() }: { data: SolarBatter
   const v = data.values
   const live = isLive(data, now)
   const at = new Date(data.observed_at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
-  const importing = (v.grid_power_w ?? 0) >= QUIET_W ? v.grid_power_w : 0
-  const exporting = (v.grid_power_w ?? 0) <= -QUIET_W ? -v.grid_power_w : 0
+  const shares = sourceShares(v)
+  const chips: [string, string, string | undefined][] = [
+    ['solar', 'Solar', v.solar_today_kwh === undefined ? undefined : energy(v.solar_today_kwh)],
+    ['grid-import', 'Imported', v.import_today_kwh === undefined ? undefined : energy(v.import_today_kwh)],
+    ['grid-export', 'Exported', v.export_today_kwh === undefined ? undefined : energy(v.export_today_kwh)],
+    ['home', 'Home used', v.home_today_kwh === undefined ? undefined : energy(v.home_today_kwh)],
+    ['battery', 'Battery in / out', v.battery_charge_today_kwh === undefined ? undefined : `${v.battery_charge_today_kwh.toFixed(1)} / ${energy(v.battery_discharge_today_kwh)}`],
+  ]
   return <section className="card live-energy solar-battery" aria-label="Live energy from GivEnergy">
-    <div className="chart-heading"><div><h3>Live energy <span className={'system-status ' + (live ? 'connection-ok' : '')}>{live ? 'Live' : 'Stale'}</span></h3><p>GivEnergy inverter · solar, battery, grid and home</p></div></div>
-    <div className="energy-now">
-      <EnergyFlow values={v} />
-      <div className="live-flow-metrics energy-tiles">
-        <div className="grid-import"><span>↓ Grid import</span><strong>{v.grid_power_w === undefined ? '—' : power(importing)}</strong></div>
-        <div className="grid-export"><span>↑ Grid export</span><strong>{v.grid_power_w === undefined ? '—' : power(exporting)}</strong></div>
-        <div className="solar-now"><span>☀ Solar</span><strong>{power(v.solar_power_w)}</strong></div>
-        <div className="battery-now"><span>Battery {v.battery_soc_pct === undefined ? '' : `${Math.round(v.battery_soc_pct)}%`}</span><strong className="flow-direction">{batteryText(v.battery_power_w)}</strong></div>
-        <div className="home-now"><span>⌂ Home use</span><strong>{power(v.home_power_w)}</strong></div>
-      </div>
-    </div>
-    {(v.solar_today_kwh !== undefined || v.import_today_kwh !== undefined) && <p className="live-today-totals">Today: solar {energy(v.solar_today_kwh)} · imported {energy(v.import_today_kwh)} · exported {energy(v.export_today_kwh)} · home used {energy(v.home_today_kwh)}{v.battery_charge_today_kwh !== undefined ? ` · battery charged ${energy(v.battery_charge_today_kwh)}, discharged ${energy(v.battery_discharge_today_kwh)}` : ''}</p>}
-    <p className="chart-note">{live ? `From GivEnergy, last reading ${at}.` : `No new GivEnergy readings since ${at}.`} Monitoring only: lifnaEnergy does not change your battery.</p>
+    <div className="live-energy-head"><h3>Live energy</h3><span className={'live-dot ' + (live ? 'on' : 'off')}>{live ? `Live · ${at}` : `Last reading ${at}`}</span></div>
+    <EnergyFlow values={v} />
+    {shares.length > 0 && <div className="source-split" aria-label="Where your home's power is coming from">
+      <div className="source-bar">{shares.map(s => <i key={s.key} className={`src-${s.key}`} style={{ width: `${s.pct}%` }} />)}</div>
+      <p>Powering your home: {shares.map(s => <span key={s.key} className={`src-${s.key}`}>{s.label} {s.pct}%</span>)}</p>
+    </div>}
+    {chips.some(c => c[2] !== undefined) && <div className="today-chips" aria-label="Today so far">
+      <span className="today-label">Today</span>
+      {chips.filter(c => c[2] !== undefined).map(([key, label, value]) => <span key={key} className={`today-chip chip-${key}`}><small>{label}</small><b>{value}</b></span>)}
+    </div>}
+    <p className="chart-note">{live ? 'From your GivEnergy inverter.' : `No new GivEnergy readings since ${at}.`} Monitoring only: lifnaEnergy doesn’t change your battery.</p>
   </section>
 }
 

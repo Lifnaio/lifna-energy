@@ -2,7 +2,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach,expect,it,vi} from 'vitest'
-import {HeatPumpCosts,HeatPumpPanel,SeasonalCop,costText} from './Heating'
+import {HeatPumpCosts,HeatPumpPanel,SeasonalCop,TemperatureChart,comfortState,costText} from './Heating'
 
 const fresh={observed_at:'2026-12-17T15:30:00Z',stale:false}
 const summary={connected:true,zones:[{name:'Living room',temperature_c:20.5,target_c:21,...fresh}],
@@ -80,5 +80,29 @@ it('shows seasonal COP as building up until a full year is covered',async()=>{
  await act(async()=>root.render(<SeasonalCop seasonal={{...seasonal,days:365,complete:true}}/>))
  expect(host.textContent).toContain('SCOP, last 12 months')
  expect(host.textContent).not.toContain('Still building up')
+ await act(async()=>root.unmount())
+})
+
+it('says whether the house is comfortable', () => {
+ expect(comfortState(20.8, 21).key).toBe('comfortable')
+ expect(comfortState(19.4, 21).label).toBe('1.6° below target')
+ expect(comfortState(22, 21).key).toBe('warm')
+ expect(comfortState(undefined, 21).key).toBe('unknown')
+})
+
+it('shows the comfort dial, heat pump status and the temperature chart', async () => {
+ stubFetch({...summary,temperatures:{from:'2026-12-16T16:00:00Z',to:'2026-12-17T16:00:00Z',points:[
+  {at:'2026-12-17T14:00:00Z',inside:20.1,target:21,outdoor:4},{at:'2026-12-17T14:15:00Z',inside:20.4,target:21,outdoor:4.2}]}})
+ const {host,root}=await render(<HeatPumpPanel fallback={<p>not connected</p>}/>)
+ expect(host.querySelector('.comfort-dial')?.getAttribute('aria-label')).toBe('Inside 20.5°C, target 21.0°C')
+ expect(host.textContent).toContain('Comfortable')
+ expect(host.textContent).toContain('Heat pump running · 820 W')
+ expect(host.querySelector('.temp-chart .line-inside')?.getAttribute('d')).toMatch(/^M/)
+ await act(async()=>root.unmount())
+})
+
+it('waits for readings before drawing the chart', async () => {
+ const {host,root}=await render(<TemperatureChart data={{from:'a',to:'b',points:[]}}/>)
+ expect(host.textContent).toContain('appears once a few readings have arrived')
  await act(async()=>root.unmount())
 })
