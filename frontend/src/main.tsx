@@ -18,6 +18,8 @@ import {EnergyForecast} from './EnergyForecast'
 import { PluginSettings, pluginState, type LoadedPlugin } from './Plugins'
 import { CloudPairSetup, HomeSyncPanel, homeSyncState } from './HomeSync'
 import { HeatPumpPanel } from './Heating'
+import { ComfortSummary } from './ComfortSummary'
+import { Disclosure } from './Disclosure'
 
 type Tab = 'Home' | 'Costs' | 'Heating'
 type Page = Tab | 'Admin'
@@ -31,7 +33,7 @@ function Card({ children, className = '' }: { children: ReactNode; className?: s
 function PageHeader({ title, children }: { title: string; children?: ReactNode }) { return <header className="page-header"><div><h2>{title}</h2>{children}</div></header> }
 function DeviceRow({ icon, title, detail, trailing }: { icon: string; title: string; detail: string; trailing?: ReactNode }) { return <Card className="device-row"><Icon>{icon}</Icon><div className="device-copy"><b>{title}</b><small>{detail}</small></div>{trailing ?? <span className="chevron">›</span>}</Card> }
 function TopNav({ page }: { page: string }) {
- return <nav className="top-nav" aria-label="Primary navigation">{[['Home','home'],['Usage','usage'],['Costs','costs'],['EV Charging','ev-charging'],['Heating','heating'],['Admin','settings']].map(([label,path]) => <RouteLink key={path} href={'/'+path} className={page===label?'active':''} aria-current={page===label?'page':undefined}><img className="primary-icon" src={'ui/icons/'+(path==='ev-charging'?'car':path==='usage'?'bolt':path)+'.svg'} alt="" /><span>{path==='settings'?'Settings':label}</span></RouteLink>)}</nav>
+ return <nav className="top-nav" aria-label="Primary navigation">{[['Home','home'],['Usage','usage'],['Costs','costs'],['EV Charging','ev-charging'],['Heating','heating'],['Admin','settings']].map(([label,path]) => <RouteLink key={path} href={'/'+path} className={page===label?'active':''} aria-current={page===label?'page':undefined}><img className="primary-icon" src={'ui/icons/'+(path==='ev-charging'?'car':path==='usage'?'bolt':path)+'.svg'} alt="" /><span>{path==='settings'?'Settings':path==='heating'?'Comfort':label}</span></RouteLink>)}</nav>
 }
 
 function TemperatureControl({ current, target }: { current: number; target: number }) {
@@ -45,15 +47,26 @@ function MetricCard({ icon, label, value, detail }: { icon: string; label: strin
 
 function PlanCard({ copy, title }: { copy: string; title: string }) { const [open, setOpen] = useState(false); return <Card className="plan-card"><div><span className="section-label"><Icon>▣</Icon>{title}</span><p>{copy}</p><button className="text-button" onClick={() => setOpen(value => !value)} aria-expanded={open}>{open ? 'Hide plan details' : 'View plan'} <span>{open ? '↑' : '→'}</span></button>{open && <p className="plan-details">The app is observing tariff and weather information only. No battery, heating, or EV setting will change until a supported integration is configured and Auto is explicitly enabled.</p>}</div><span className="chevron">›</span></Card> }
 
-function TodayConnections({ live }: { live: any }) { if (!live) return null; const weather = live.weather; const octopus = live.octopus; return <Card className="live-today"><span className="section-label"><Icon>●</Icon>Live integrations today</span><div className="live-connection"><b>Weather</b><span>{weather?.connected && typeof weather.temperature_c === 'number' ? `${weather.temperature_c.toFixed(1)}°C now · ${weather.provider}` : weather?.message || 'Not connected'}</span></div><div className="live-connection"><b>Octopus Energy</b><span>{octopus?.connected && typeof octopus.total_kwh === 'number' ? `${octopus.total_kwh} kWh reported today · historical import` : octopus?.message || 'Waiting for the first usable interval'}</span></div><small>Readings supplied by your connected providers. Missing intervals are not treated as zero usage.</small></Card> }
-function LiveOverviewCards({ live }: { live: any }) { if (!live) return null; const weather = live.weather; const tariff = live.tariff; const weatherToday = weather?.connected && typeof weather.temperature_c === 'number'; const tomorrow = weatherToday && typeof weather.tomorrow_low_c === 'number' && typeof weather.tomorrow_high_c === 'number'; return <div className="live-overview"><Card className="weather-overview"><span className="section-label"><Icon>☁</Icon>Weather forecast</span>{weatherToday ? <><strong>{weather.temperature_c.toFixed(1)}°C</strong><small>Today · current forecast</small><p>{tomorrow ? `Tomorrow: ${weather.tomorrow_low_c.toFixed(0)}–${weather.tomorrow_high_c.toFixed(0)}°C` : 'Tomorrow’s range is not available yet.'}</p></> : <p>{weather?.message || 'Connect a weather provider to see today and tomorrow.'}</p>}</Card><Card className="tariff-overview"><span className="section-label"><Icon>▤</Icon>Electricity tariff</span>{tariff?.connected && typeof tariff.unit_rate_pence === 'number' ? <><strong>{tariff.unit_rate_pence.toFixed(2)}p/kWh</strong><small>Current import rate · Octopus Energy</small><p>{typeof tariff.standing_charge_pence === 'number' ? `${tariff.standing_charge_pence.toFixed(2)}p/day standing charge` : 'Standing charge unavailable.'}</p></> : <><b>{tariff?.tariff_code ? 'Tariff identified' : 'Rate unavailable'}</b><p>{tariff?.message || 'Connect Octopus Energy to see your current tariff.'}</p></>}</Card></div> }
+function WeatherCard({ weather }: { weather: any }) {
+  if (!weather?.connected || typeof weather.temperature_c !== 'number') return null
+  const tomorrow = typeof weather.tomorrow_low_c === 'number' && typeof weather.tomorrow_high_c === 'number'
+  return <Card className="weather-overview"><span className="section-label"><Icon>☁</Icon>Weather</span><strong>{weather.temperature_c.toFixed(1)}°C now</strong><p>{tomorrow ? `Tomorrow ${weather.tomorrow_low_c.toFixed(0)}–${weather.tomorrow_high_c.toFixed(0)}°C` : 'Tomorrow’s range is not available yet.'}</p></Card>
+}
+/** One short list of what still needs connecting, instead of a card per missing provider. */
+function SetupGaps({ live }: { live: any }) {
+  const gaps: [string, string][] = []
+  if (!live?.weather?.connected) gaps.push(['Set your location for the weather forecast', '/settings/integrations'])
+  if (!live?.tariff?.connected && !live?.tariff?.tariff_code) gaps.push(['Connect Octopus for prices and costs', '/settings/integrations/octopus'])
+  if (!gaps.length) return null
+  return <Card className="setup-gaps"><span className="section-label"><Icon>✚</Icon>Finish setup for better suggestions</span><div className="home-setup-links">{gaps.map(([text, href]) => <RouteLink key={href} href={href}>{text} →</RouteLink>)}</div></Card>
+}
 function HomeScreen({ data, live }: { data: Dashboard; live?: any }) {
   const hour = new Date().getHours()
-  return <main className="live-home"><PageHeader title={hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}><StatusPill>Monitoring</StatusPill></PageHeader>
+  return <main className="live-home"><PageHeader title={hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}><StatusPill>Monitoring only</StatusPill></PageHeader>
+    <ComfortSummary/>
     <EnergyNow historical={data.home?.octopus}/>
-    {live ? <><LiveOverviewCards live={live} /><TodayConnections live={live} /></> : <Card>Fetching connected providers…</Card>}
-    <OctopusHome/>
-    <Card><h3>Automation</h3><p>Monitoring only. No equipment schedule is active in lifnaEnergy.</p></Card>
+    {live && <><WeatherCard weather={live.weather}/><SetupGaps live={live}/></>}
+    <div className="home-detail"><Disclosure title="More from Octopus" hint="Tariff rates, EV charging plan and usage patterns"><OctopusHome/></Disclosure></div>
   </main>
 }
 

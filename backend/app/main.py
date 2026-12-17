@@ -581,11 +581,14 @@ SOLAR_BATTERY_METRICS = ("solar_power_w", "battery_power_w", "battery_soc_pct", 
 @app.get("/api/v1/solar-battery")
 def solar_battery(lifna_session: str | None = Cookie(default=None)) -> dict:
     """Newest solar, battery and grid readings from any plugin (GivEnergy, locally or copied from Home Assistant)."""
+    return solar_battery_values(require_account(lifna_session).id)
+
+
+def solar_battery_values(household_id: int) -> dict:
     from datetime import datetime, timezone
     from .plugins.api import store as plugin_store
 
-    account = require_account(lifna_session)
-    rows = [row for row in plugin_store.latest_for_household(account.id)
+    rows = [row for row in plugin_store.latest_for_household(household_id)
             if row["metric"] in SOLAR_BATTERY_METRICS and isinstance(row["value"], (int, float))]
     if not rows:
         return {"connected": False}
@@ -595,6 +598,29 @@ def solar_battery(lifna_session: str | None = Cookie(default=None)) -> dict:
         values[row["metric"].removeprefix("x-givenergy-")] = row["value"]
     return {"connected": True, "observed_at": newest.isoformat(),
             "stale": (datetime.now(timezone.utc) - newest).total_seconds() > 30 * 60, "values": values}
+
+
+@app.get("/api/v1/advice")
+def advice(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Comfort, today's cost, the price now and advisory suggestions for the Home page."""
+    from .advice import build
+    from .heating import summary as heating_summary_for
+
+    account = require_account(lifna_session)
+
+    def attempt(load, fallback):
+        # One provider failing must not hide the rest of the answer.
+        try:
+            return load()
+        except Exception:  # noqa: BLE001 - logged, then the section shows as unavailable
+            logging.getLogger(__name__).exception("advice input failed")
+            return fallback
+    weather_source = weather_integration_for_account(account)
+    return build(heating=attempt(lambda: heating_summary_for(account.id), {"connected": False}),
+                 battery=attempt(lambda: solar_battery_values(account.id), {"connected": False}),
+                 overview=attempt(lambda: octopus_service.overview(account.id), {}),
+                 weather=attempt(weather_source.current, {}),
+                 daily=attempt(weather_source.daily_forecast, {"available": False}))
 
 
 @app.get("/api/v1/weather/location")
