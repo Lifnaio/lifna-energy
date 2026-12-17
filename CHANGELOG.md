@@ -6,6 +6,10 @@ All notable changes are documented here.
 
 ### Fixed
 
+- Plugin readings in Settings are grouped by device with readable names (for
+  Vaillant: system, room, hot water, and each heat generator by mode such as
+  "heating" or "hot water"). Hourly energy rows show the hour they cover.
+
 - Octopus sync now fetches the full initial history (`backfill_days`, 90 by
   default). Before, only the first week was ever fetched unless a history import
   was run, so month and year views showed very low reading coverage.

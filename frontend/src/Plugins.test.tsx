@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { PluginSettings, formatReading, pluginState, type LoadedPlugin } from './Plugins'
+import { PluginSettings, formatReading, groupReadings, pluginState, readingTime, type LoadedPlugin } from './Plugins'
 
 const base: LoadedPlugin = {
   id: 'org.lifnaenergy.vaillant', name: 'Vaillant', enabled: false, secret_fields: ['username', 'password'], credentials_saved: {},
@@ -71,4 +71,17 @@ it('summarises state and formats readings', () => {
   expect(pluginState({ ...base, enabled: true, job_state: [{ job: 'live', next_run: 0, running: false, failures: 2, last_success: 1, last_error: 'quota' }] }).label).toBe('Needs attention')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_power_w', value: 850.4, observed_at: '', quality: '' })).toBe('850 W')
   expect(formatReading({ device_id: 'd', metric: 'heat_pump_electric_kwh', value: 0.9, observed_at: '', quality: '' })).toBe('0.90 kWh')
+})
+
+it('groups readings by named device with live values before hourly energy', () => {
+  const at = '2026-12-17T15:00:00+00:00'
+  const groups = groupReadings([
+    { device_id: 'hp:domestic_hot_water', device_name: 'aroTHERM plus, hot water', metric: 'heat_pump_electric_kwh', value: 0, observed_at: at, quality: 'measured' },
+    { device_id: 'hp:heating', device_name: 'aroTHERM plus, heating', metric: 'heat_pump_electric_kwh', value: 0.33, observed_at: at, quality: 'measured' },
+    { device_id: 'sys', device_name: 'Home', metric: 'outdoor_temp_c', value: 7.9, observed_at: at, quality: 'measured' },
+    { device_id: 'hp:heating', device_name: 'aroTHERM plus, heating', metric: 'heat_pump_heat_kwh', value: 1.22, observed_at: at, quality: 'measured' },
+  ])
+  expect(groups.map(group => group.name)).toEqual(['Home', 'aroTHERM plus, hot water', 'aroTHERM plus, heating'])
+  expect(groups[2].readings).toHaveLength(2)
+  expect(readingTime({ device_id: 'hp', metric: 'heat_pump_heat_kwh', value: 1, observed_at: '2026-12-17T15:00:00', quality: '' })).toContain('14:00–15:00')
 })

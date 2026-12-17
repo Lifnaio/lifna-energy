@@ -152,4 +152,8 @@ def refresh(plugin_id: str, lifna_session: str | None = Cookie(default=None)) ->
 def readings(plugin_id: str, lifna_session: str | None = Cookie(default=None)) -> dict:
     account = _account(lifna_session)
     _loaded(plugin_id)
-    return {"readings": store.latest_readings(account.id, plugin_id)}
+    labels = store.state(account.id, plugin_id).get("device_labels") or {}
+    rows = store.latest_readings(account.id, plugin_id)
+    for row in rows:
+        row["device_name"] = labels.get(row["device_id"]) if isinstance(labels, dict) else None
+    return {"readings": rows}
