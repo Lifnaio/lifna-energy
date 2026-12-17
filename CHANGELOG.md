@@ -6,6 +6,9 @@ All notable changes are documented here.
 
 ### Added
 
+- Home Assistant first run offers **Pair with your cloud account**: paste one code
+  from the cloud app (it carries the cloud address) and setup is done, with
+  GivEnergy turned on. Full local setup stays available.
 - Heating page: seasonal efficiency (SCOP), heat delivered divided by electricity
   used over the last 12 months, split into heating and hot water. Until a full
   year of readings exists it is labelled as building up.

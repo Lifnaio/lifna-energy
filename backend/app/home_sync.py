@@ -14,6 +14,7 @@ for that household. Creating a new code or unpairing revokes the old one.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import urllib.error
@@ -197,8 +198,27 @@ def _post(url: str, token: str, payload: dict, timeout: float = 20) -> dict:
         raise ConnectionError(f"Could not reach the cloud app: {getattr(error, 'reason', error)}.") from None
 
 
+CODE_PREFIX = "lifna1."
+
+
+def split_code(code: str, url: str = "") -> tuple[str, str]:
+    """A cloud pairing code is "lifna1.<base64url address>.<token>"; a bare token needs the address too."""
+    code = code.strip()
+    if code.startswith(CODE_PREFIX):
+        encoded, _, token = code[len(CODE_PREFIX):].partition(".")
+        try:
+            url = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()
+        except (ValueError, UnicodeDecodeError):
+            raise ValueError("That pairing code is incomplete. Copy it again from the cloud app.") from None
+        code = token
+    if not url.strip():
+        raise ValueError("Paste the whole pairing code from the cloud app.")
+    return url, code
+
+
 def save_upload(household_id: int, url: str, code: str, post=_post) -> dict:
-    url, code = check_cloud_url(url), code.strip()
+    url, code = split_code(code, url)
+    url = check_cloud_url(url)
     if not 20 <= len(code) <= 200:
         raise ValueError("Paste the whole pairing code from the cloud app.")
     post(url + "/api/v1/home-sync/check", code, {})
@@ -308,8 +328,8 @@ class ReadingsIn(BaseModel):
 
 
 class UploadIn(BaseModel):
-    url: str = Field(max_length=300)
-    code: str = Field(max_length=300)
+    url: str = Field(default="", max_length=300)
+    code: str = Field(max_length=800)
 
 
 def _account(session: str | None):
@@ -352,6 +372,33 @@ def connect_upload(body: UploadIn, lifna_session: str | None = Cookie(default=No
         raise HTTPException(status_code=400, detail=str(error)) from None
     push_once(account.id)
     return {"role": "home", **upload_status(account.id)}
+
+
+@router.post("/pair-home")
+def pair_home(body: UploadIn, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """First run in Home Assistant: pair with the cloud account instead of a full local setup.
+
+    Saves the pairing, turns on GivEnergy from the Home Assistant GivTCP sensors
+    and marks setup complete. Everything else stays configured in the cloud app.
+    """
+    from .plugins.runtime import plugin_registry
+
+    account = _account(lifna_session)
+    if not is_home_install():
+        raise HTTPException(status_code=400, detail="Only lifnaEnergy in Home Assistant pairs with a cloud account.")
+    try:
+        save_upload(account.id, body.url, body.code)
+    except (ValueError, ConnectionError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    loaded = plugin_registry().get(SYNCED_PLUGINS[0])
+    if loaded is not None:
+        store.save_install(account.id, loaded.manifest, enabled=True, config={"source": "homeassistant"})
+        store.ensure_jobs(account.id, loaded.manifest)
+    with SessionLocal() as db:
+        _put(db, f"onboarding:{account.id}", {"mode": "paired-with-cloud"})
+        db.commit()
+    push_once(account.id)
+    return {"role": "home", **upload_status(account.id), "givenergy": loaded is not None}
 
 
 @router.delete("/upload")
