@@ -106,24 +106,74 @@ class HeatingSummaryTests(unittest.TestCase):
         self.assertIsNone(result["cost_gbp"])
         self.assertEqual(result["unpriced_kwh"], 0.83)
 
-    def test_octopus_day_night_rates_price_each_half_hour(self):
+    def octopus(self, rates, config=None, valid_to=None):
+        """OctopusPricer over a fictional property with one import meter."""
         from unittest import mock
-        from app.heating import OctopusPricer, _hour_cost
-        from app.integrations.octopus_platform.policy import RateIndex
-        point = {"mpan": "fictional", "is_export": False, "agreements": [{"tariff_code": "TEST", "valid_from": "2026-01-01", "valid_to": None}]}
-        rates = [{"tariff": "TEST", "kind": kind, "inc_vat": value, "valid_from": "2026-01-01", "valid_to": None}
-                 for kind, value in [("day", "30"), ("night", "10"), ("standing", "50")]]
+        from app.heating import OctopusPricer
+        properties = [{"id": "p1", "moved_in_at": None, "moved_out_at": None, "points": [
+            {"mpan": "fictional", "is_export": False, "meters": [],
+             "agreements": [{"tariff_code": "TEST", "valid_from": "2026-01-01T00:00:00Z", "valid_to": valid_to}]}]}]
+        values = {"config": {"property_id": "p1", **(config or {})}, "properties": properties}
         with mock.patch("app.integrations.octopus_platform.store.Store") as store:
-            store.return_value.get.return_value = None
-            store.return_value.rows.return_value = []
-            pricer = OctopusPricer(1)
-        pricer.points, pricer.rates = [point], RateIndex(rates)
-        pricer.config = {"billing_policy": "published-meter", "off_peak_start": "23:30", "off_peak_end": "05:30",
-                         "policy_effective_from": "2026-01-01"}
+            store.return_value.get.side_effect = lambda kind, default=None: values.get(kind, default)
+            store.return_value.rows.return_value = rates
+            return OctopusPricer(1)
+
+    def test_octopus_day_night_rates_price_each_half_hour(self):
+        from app.heating import _hour_cost
+        rates = [{"tariff": "TEST", "kind": kind, "inc_vat": value, "valid_from": "2026-01-01T00:00:00Z", "valid_to": None}
+                 for kind, value in [("day", "30"), ("night", "10"), ("standing", "50")]]
+        pricer = self.octopus(rates, {"billing_policy": "published-meter", "off_peak_start": "23:30",
+                                      "off_peak_end": "05:30", "policy_effective_from": "2026-01-01"})
         self.assertEqual(_hour_cost(pricer, NOW.replace(hour=14, minute=0), 1.0), Decimal("0.30"))
         self.assertEqual(_hour_cost(pricer, NOW.replace(hour=3, minute=0), 1.0), Decimal("0.10"))
         # 05:00-06:00 straddles the 05:30 switch: half at 10p, half at 30p.
         self.assertEqual(_hour_cost(pricer, NOW.replace(hour=6, minute=0), 1.0), Decimal("0.20"))
+
+    def test_time_windowed_rates_and_payment_method_like_intelligent_octopus(self):
+        from app.heating import _hour_cost
+        day = "2026-12-17T"
+        rates = [{"tariff": "TEST", "kind": "standard", "inc_vat": value, "valid_from": day + begin, "valid_to": day + finish,
+                  "payment_method": payment}
+                 for payment in ("DIRECT_DEBIT", "NON_DIRECT_DEBIT")
+                 for begin, finish, value in [("05:30:00Z", "23:30:00Z", "25" if payment == "DIRECT_DEBIT" else "27"),
+                                              ("00:00:00Z", "05:30:00Z", "7")]]
+        pricer = self.octopus(rates, {"payment_method": "DIRECT_DEBIT"})
+        self.assertEqual(_hour_cost(pricer, NOW.replace(hour=14, minute=0), 1.0), Decimal("0.25"))
+        self.assertEqual(_hour_cost(pricer, NOW.replace(hour=3, minute=0), 1.0), Decimal("0.07"))
+        # Rates downloaded so far end at 23:30 today; tomorrow's hours stay unpriced and say why.
+        self.assertIsNone(_hour_cost(pricer, NOW.replace(hour=14) + timedelta(days=1), 1.0))
+        explained = pricer.explain()
+        self.assertEqual(explained["reason"], "missing_rates")
+        self.assertEqual(explained["rates_through"], "2026-12-17T23:30:00+00:00")
+        self.assertIn("17 Dec 23:30", explained["message"])
+
+    def test_payment_method_that_matches_no_rate_is_explained(self):
+        rates = [{"tariff": "TEST", "kind": "standard", "inc_vat": "25", "valid_from": "2026-01-01T00:00:00Z",
+                  "valid_to": None, "payment_method": "DIRECT_DEBIT"}]
+        pricer = self.octopus(rates, {"payment_method": "unknown"})
+        self.assertIsNone(pricer.pence(NOW - timedelta(minutes=30), NOW))
+        self.assertEqual(pricer.explain()["reason"], "payment_method")
+
+    def test_entered_tariff_price_is_used_when_octopus_has_no_rate(self):
+        from app.heating import _hour_cost
+        fallback = {"tariff_fallbacks": [{"direction": "import", "tariff_code": "TEST", "name": "My tariff",
+                                          "start": "2026-12-01", "end": "2026-12-31", "unit_pence": "20"}]}
+        pricer = self.octopus([], fallback)
+        self.assertEqual(_hour_cost(pricer, NOW.replace(hour=14, minute=0), 1.0), Decimal("0.20"))
+
+    def test_other_meters_account_rates_are_ignored(self):
+        from app.heating import _hour_cost
+        rates = [{"tariff": "TEST", "kind": "standard", "inc_vat": "25", "valid_from": "2026-01-01T00:00:00Z", "valid_to": None},
+                 {"tariff": "TEST", "kind": "standard", "inc_vat": "5", "valid_from": "2026-01-01T00:00:00Z", "valid_to": None,
+                  "mpan": "another-meter"}]
+        self.assertEqual(_hour_cost(self.octopus(rates), NOW.replace(hour=14, minute=0), 1.0), Decimal("0.25"))
+
+    def test_summary_explains_unpriced_hours(self):
+        pricer = self.octopus([])
+        result = summary(1, NOW, store=self.store, pricer=pricer)
+        self.assertEqual(result["pricing"]["reason"], "no_rates")
+        self.assertIsNone(summary(1, NOW, store=self.store, pricer=FlatPricer())["pricing"])
 
     def test_no_heat_pump_data(self):
         self.assertEqual(summary(2, NOW, store=self.store, pricer=FlatPricer()), {"connected": False})

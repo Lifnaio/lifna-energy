@@ -165,7 +165,7 @@ class VaillantPlugin(Plugin):
         async for system in api.get_systems(include_mpc=True):
             sid = str(system.id)
             add(sid, "outdoor_temp_c", getattr(system, "outdoor_temperature", None))
-            add(sid, "flow_temp_c", getattr(system, "system_flow_temperature", None))
+            add(sid, "flow_temp_c", _flow_temperature(system))
             add(sid, "x-vaillant-water_pressure_bar", getattr(system, "water_pressure", None))
             devices.append({"id": sid, "kind": "heating_system", "name": getattr(system.home, "home_name", None) or "Heating system"})
             for zone in getattr(system, "zones", []):
@@ -222,6 +222,20 @@ class VaillantPlugin(Plugin):
         _merge_labels(context, labels)
         context.state.put("energy_cursor", now.isoformat())
         return JobResult(readings=tuple(readings), message=f"{len(readings)} hourly energy values")
+
+
+def _flow_temperature(system):
+    """System flow temperature, or the warmest heating circuit's when the system reports none.
+
+    Many controllers (for example sensoCOMFORT without a system flow sensor) only
+    report flow per heating circuit.
+    """
+    value = _number(getattr(system, "system_flow_temperature", None))
+    if value is not None:
+        return value
+    circuits = [_number(getattr(c, "current_circuit_flow_temperature", None)) for c in getattr(system, "circuits", []) or []]
+    circuits = [c for c in circuits if c is not None]
+    return max(circuits) if circuits else None
 
 
 def _merge_labels(context: PluginContext, labels: dict[str, str]) -> None:

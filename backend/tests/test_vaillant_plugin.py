@@ -168,3 +168,13 @@ class VaillantPluginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlowTemperatureTests(unittest.TestCase):
+    def test_falls_back_to_warmest_circuit_when_system_reports_none(self):
+        from lifna_energy.plugins.vaillant import _flow_temperature
+        circuits = [SimpleNamespace(current_circuit_flow_temperature=31.5), SimpleNamespace(current_circuit_flow_temperature=36.0),
+                    SimpleNamespace(current_circuit_flow_temperature=None)]
+        self.assertEqual(_flow_temperature(SimpleNamespace(system_flow_temperature=None, circuits=circuits)), 36.0)
+        self.assertEqual(_flow_temperature(SimpleNamespace(system_flow_temperature=40, circuits=circuits)), 40.0)
+        self.assertIsNone(_flow_temperature(SimpleNamespace(system_flow_temperature=None, circuits=[])))
