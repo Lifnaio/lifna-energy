@@ -39,7 +39,11 @@ def _mode(device_id: str) -> str:
 
 
 class OctopusPricer:
-    """Import rate per half-hour from stored Octopus rates (pence per kWh, inc VAT)."""
+    """Import rate per half-hour, priced exactly as the Costs page prices Octopus readings.
+
+    Uses stored Octopus rates (pence per kWh, inc VAT) for the one import meter,
+    then any tariff price the household entered in Settings.
+    """
 
     def __init__(self, household_id: int):
         from .integrations.octopus_platform.discovery import selected_points
@@ -48,15 +52,44 @@ class OctopusPricer:
         store = Store(household_id)
         self.config = store.get("config", default={}) or {}
         self.points = [p for p in selected_points(store.get("properties", default=[]) or [], self.config) if not p["is_export"]]
-        rows = store.rows("rate")
-        self.rates = RateIndex(rows) if rows else None
+        self.rows = store.rows("rate")
+        self.point = self.points[0] if len(self.points) == 1 else None
+        self.rates = RateIndex([r for r in self.rows if not r.get("mpan") or r["mpan"] == self.point["mpan"]]) \
+            if self.point and self.rows else None
 
     def pence(self, start: datetime, end: datetime) -> Decimal | None:
+        from .integrations.octopus_platform.fallback import fallback_rate
         from .integrations.octopus_platform.policy import agreement_at, meter_rate
-        if self.rates is None or len(self.points) != 1:
+        if self.point is None:
             return None
-        tariff = agreement_at(self.points[0], start, end)
-        return meter_rate(self.rates, tariff, start, end, self.config) if tariff else None
+        tariff = agreement_at(self.point, start, end)
+        if not tariff:
+            return None
+        rate = meter_rate(self.rates, tariff, start, end, self.config) if self.rates else None
+        return rate if rate is not None else fallback_rate(self.config, tariff, "import", start, end)
+
+    def explain(self) -> dict:
+        """Why some heat pump electricity could not be priced, in words for the page."""
+        from .integrations.octopus_platform.policy import instant
+        if not self.config.get("property_id"):
+            return {"reason": "no_octopus", "message": "Connect Octopus and choose your property to price heat pump electricity."}
+        if self.point is None:
+            return {"reason": "meters", "message": f"Pricing needs exactly one Octopus import meter; this property has {len(self.points)}."}
+        tariffs = {a["tariff_code"] for a in self.point.get("agreements", [])}
+        unit = [r for r in self.rows if r.get("tariff") in tariffs and r.get("kind") in ("standard", "day", "night")]
+        if not unit:
+            return {"reason": "no_rates", "message": "No Octopus unit rates have been downloaded for your tariff yet."}
+        payment = self.config.get("payment_method")
+        if not any(r.get("payment_method") in (None, "", payment) for r in unit):
+            return {"reason": "payment_method", "message": "Your Octopus rates are published per payment method, and the "
+                    "payment method in Settings doesn't match any of them. Check it under Octopus settings."}
+        unit = [r for r in unit if r.get("payment_method") in (None, "", payment)]
+        ends = [r.get("valid_to") for r in unit]
+        through = None if any(e is None for e in ends) else max(instant(e) for e in ends)
+        return {"reason": "missing_rates", "rates_through": through.isoformat() if through else None,
+                "message": "Octopus rates are not available for some hours" + (
+                    f"; downloaded rates end at {through.astimezone(LONDON):%d %b %H:%M}. They update on the next Octopus sync."
+                    if through else ".")}
 
 
 def _hour_cost(pricer, end: datetime, kwh: float) -> Decimal | None:
@@ -150,6 +183,7 @@ def summary(household_id: int, now: datetime | None = None, days: int = 7, store
         "power_w": round(sum(r["value"] for r in power)) if power else None,
         "days": daily,
         "energy_through": last_energy.isoformat() if last_energy else None,
+        "pricing": _explain(pricer) if any(day["unpriced_kwh"] for day in daily) else None,
     }
 
 
@@ -189,4 +223,10 @@ def costs_between(household_id: int, start: datetime, end: datetime, store: Plug
         "modes": [{"mode": name, "electric_kwh": round(v[0], 2), "heat_kwh": round(v[1], 2), "cost_gbp": round(v[2], 2)}
                   for name, v in sorted(modes.items()) if v[0] or v[1]],
         "energy_through": max(r["observed_at"] for r in energy).isoformat(),
+        "pricing": _explain(pricer) if unpriced else None,
     }
+
+
+def _explain(pricer) -> dict | None:
+    explain = getattr(pricer, "explain", None)
+    return explain() if explain else None

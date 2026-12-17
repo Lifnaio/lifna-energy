@@ -7,14 +7,52 @@ returned by this module or exposed to the browser.
 from __future__ import annotations
 
 import json
+import logging
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
+logger = logging.getLogger(__name__)
 
 _DAILY_CACHE: dict[tuple, dict[str, Any]] = {}
+# Last good daily forecast per location: (fetched at, result). Served for up to a
+# day when Open-Meteo is briefly unreachable or rate limits a shared server.
+_LAST_GOOD: dict[tuple, tuple[float, dict[str, Any]]] = {}
+LAST_GOOD_FOR = 24 * 3600
+HEADERS = {"User-Agent": "lifnaEnergy (+https://github.com/Lifnaio/lifna-energy)", "Accept": "application/json"}
+
+
+def _reason(error: Exception) -> str:
+    """Short, location-free reason for the page, e.g. 'HTTP 429' or 'timed out'."""
+    text = str(getattr(error, "reason", None) or error) or type(error).__name__
+    return re.sub(r"https?://\S+", "", text).strip()[:120] or type(error).__name__
+
+
+def _get_json(url: str, timeout: float = 15, attempts: int = 2) -> dict[str, Any]:
+    """GET JSON with a named client and one retry; raises OSError/ValueError with the reason."""
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            with urlopen(Request(url, headers=HEADERS), timeout=timeout) as response:  # noqa: S310 -- fixed HTTPS endpoints
+                return json.load(response)
+        except HTTPError as error:
+            reason = ""
+            try:
+                reason = str(json.load(error).get("reason") or "")[:200]
+            except (OSError, ValueError, AttributeError):
+                pass
+            last = OSError(f"HTTP {error.code}{': ' + reason if reason else ''}")
+            if error.code < 500 and error.code != 429:
+                break
+        except (OSError, ValueError) as error:
+            last = error
+        if attempt + 1 < attempts:
+            time.sleep(1)
+    raise last or OSError("request failed")
 
 
 class WeatherIntegration:
@@ -59,11 +97,15 @@ class WeatherIntegration:
         if key in _DAILY_CACHE:
             return _DAILY_CACHE[key]
         query = urlencode({"latitude": self.latitude, "longitude": self.longitude, "daily": "temperature_2m_mean,temperature_2m_min,temperature_2m_max,shortwave_radiation_sum,sunshine_duration,cloud_cover_mean", "past_days": max(0, min(92, past_days)), "forecast_days": max(1, min(16, forecast_days)), "timezone": self.timezone_name})
+        place = key[:4]
         try:
-            with urlopen(f"{self.endpoint}?{query}", timeout=8) as response:  # noqa: S310 -- fixed HTTPS endpoint
-                daily = json.load(response).get("daily", {})
-        except (OSError, ValueError, json.JSONDecodeError):
-            return {"available": False, "message": "The weather forecast could not be reached. Try again shortly."}
+            daily = _get_json(f"{self.endpoint}?{query}").get("daily", {})
+        except (OSError, ValueError) as error:
+            logger.warning("Open-Meteo daily forecast failed: %s", error)
+            saved = _LAST_GOOD.get(place)
+            if saved and time.time() - saved[0] < LAST_GOOD_FOR:
+                return {**saved[1], "stale": True}
+            return {"available": False, "message": f"The weather forecast could not be reached ({_reason(error)}). Try again shortly."}
         times = daily.get("time", [])
         column = lambda name: (daily.get(name) or [None] * len(times)) + [None] * max(0, len(times) - len(daily.get(name) or []))
         days = [{"date": day, "mean_c": mean, "min_c": low, "max_c": high,
@@ -75,6 +117,8 @@ class WeatherIntegration:
         if len(_DAILY_CACHE) > 64:
             _DAILY_CACHE.clear()
         _DAILY_CACHE[key] = result
+        if days:
+            _LAST_GOOD[place] = (time.time(), result)
         return result
 
     def resolve_location(self, query_text: str) -> list[dict[str, Any]]:

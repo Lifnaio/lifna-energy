@@ -33,6 +33,14 @@ it('shows live Vaillant readings, today and the last seven days',async()=>{
  await act(async()=>root.unmount())
 })
 
+it('says why heat pump electricity could not be priced',async()=>{
+ stubFetch({...summary,days:[{...summary.days[0],cost_gbp:null,unpriced_kwh:0.83}],pricing:{reason:'missing_rates',message:'Octopus rates are not available for some hours; downloaded rates end at 13 Dec 23:30.'}})
+ const {host,root}=await render(<HeatPumpPanel fallback={<p>not connected</p>}/>)
+ expect(host.textContent).toContain('No rates yet')
+ expect(host.textContent).toContain('downloaded rates end at 13 Dec 23:30')
+ await act(async()=>root.unmount())
+})
+
 it('falls back to the existing screen when no heat pump is connected',async()=>{
  stubFetch({connected:false})
  const {host,root}=await render(<HeatPumpPanel fallback={<p>not connected</p>}/>)

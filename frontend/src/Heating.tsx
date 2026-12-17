@@ -3,13 +3,14 @@ import { RouteLink } from './routing'
 
 // Heat pump data from connected plugins (Vaillant today), via /api/v1/heating.
 
+type Pricing = { reason: string; message: string; rates_through?: string | null }
 type Value = { value: number; observed_at: string; stale: boolean } | null
 type Day = { date: string; electric_kwh: number | null; heat_kwh: number | null; cop: number | null; cost_gbp: number | null; unpriced_kwh: number; modes: { mode: string; electric_kwh: number; heat_kwh: number }[] }
 export type HeatingSummary = { connected: false } | {
   connected: true; zones: { name: string; temperature_c?: number; target_c?: number; observed_at: string; stale: boolean }[]
-  outdoor: Value; flow: Value; hot_water: { temperature: Value; target: Value }; power_w: number | null; days: Day[]; energy_through: string | null
+  outdoor: Value; flow: Value; hot_water: { temperature: Value; target: Value }; power_w: number | null; days: Day[]; energy_through: string | null; pricing?: Pricing | null
 }
-type PeriodCosts = { connected: false } | { connected: true; electric_kwh: number; heat_kwh: number; cop: number | null; cost_gbp: number | null; unpriced_kwh: number; average_pence: number | null; modes: { mode: string; electric_kwh: number; heat_kwh: number; cost_gbp: number }[]; energy_through: string }
+type PeriodCosts = { connected: false } | { connected: true; electric_kwh: number; heat_kwh: number; cop: number | null; cost_gbp: number | null; unpriced_kwh: number; average_pence: number | null; modes: { mode: string; electric_kwh: number; heat_kwh: number; cost_gbp: number }[]; energy_through: string; pricing?: Pricing | null }
 
 const money = (value: number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value)
 const temp = (value: number | undefined | null) => typeof value === 'number' ? `${value.toFixed(1)}°C` : '—'
@@ -61,7 +62,7 @@ export function HeatPumpPanel({ fallback }: { fallback: ReactNode }) {
         <Tile label="Electricity used" value={kwh(today.electric_kwh)} />
         <Tile label="Heat delivered" value={kwh(today.heat_kwh)} />
         <Tile label="Efficiency (COP)" value={today.cop === null ? '—' : today.cop.toFixed(1)} detail={today.cop === null ? undefined : `${today.cop.toFixed(1)} kWh of heat per kWh of electricity`} />
-        <Tile label="Cost" value={costText(today.cost_gbp, today.unpriced_kwh)} detail="At your Octopus import rates" />
+        <Tile label="Cost" value={costText(today.cost_gbp, today.unpriced_kwh)} detail={today.unpriced_kwh > 0 && data.pricing ? data.pricing.message : 'At your Octopus import rates'} />
       </div>
       {today.modes.length > 0 && <p>{today.modes.map(mode => `${mode.mode}: ${mode.electric_kwh.toFixed(1)} kWh used, ${mode.heat_kwh.toFixed(1)} kWh heat`).join(' · ')}</p>}
       <small>Vaillant reports energy hourly and a few hours behind{data.energy_through ? `; figures run to ${clock(data.energy_through)}` : ''}. Efficiency and heat are Vaillant's own estimates.</small>
@@ -89,6 +90,7 @@ export function HeatPumpCosts({ period, date, start, importGbp }: { period: stri
       <Tile label="Heat delivered" value={kwh(data.heat_kwh)} />
       <Tile label="Efficiency (COP)" value={data.cop === null ? '—' : data.cop.toFixed(1)} />
     </div>
+    {data.pricing && <p role="note">{data.pricing.message}</p>}
     {data.modes.length > 1 && <p>{data.modes.map(mode => `${mode.mode}: ${money(mode.cost_gbp)} (${mode.electric_kwh.toFixed(1)} kWh)`).join(' · ')}</p>}
     <small>Vaillant's hourly electricity use priced at your Octopus import rate for each half-hour, assuming even use within the hour. An estimate, included in your import cost above, not added to it. Vaillant data runs to {clock(data.energy_through)}.</small>
   </section>

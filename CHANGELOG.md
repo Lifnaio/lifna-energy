@@ -4,6 +4,19 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Heat pump cost is priced the same way as the Costs page prices Octopus
+  readings: rates for the household's own import meter only, then any tariff
+  price entered in Settings. When hours still can't be priced, the page says
+  why (no Octopus property, payment method mismatch, or where downloaded rates
+  end) instead of only "No rates yet".
+- Vaillant flow temperature falls back to the warmest heating circuit when the
+  system reports no system flow temperature.
+- Week-ahead weather: Open-Meteo requests use a named client, retry once on
+  rate limits and server errors, serve the last good forecast for up to a day
+  when Open-Meteo fails, and show the failure reason (for example HTTP 429).
+
 ### Added
 
 - Heating page shows the heat pump when Vaillant is connected: room, outdoor,
