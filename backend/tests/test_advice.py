@@ -91,6 +91,15 @@ class AdviceTests(unittest.TestCase):
         result = build(heating=heating(), battery=battery(soc=8), overview=overview(), weather={}, daily=daily(), now=NOW)
         self.assertEqual(result["suggestions"][0]["id"], "battery-empty-at-peak")
 
+    def test_lifna_target_replaces_the_heat_pump_target(self):
+        # Vaillant zones are set high so the floor loops stay open; the target set in lifnaEnergy counts.
+        settings = {"target_c": 20.5, "band_c": 0.5, "cooling_enabled": True, "cooling_target_c": 23.0}
+        result = build(heating=heating(temp=20.3, target=26.0), battery=battery(), overview=overview(), weather={},
+                       daily=daily(), now=NOW, settings=settings)
+        self.assertEqual(result["comfort"]["state"], "comfortable")
+        self.assertEqual(result["comfort"]["target_c"], 20.5)
+        self.assertEqual(result["comfort"]["target_source"], "lifna")
+
     def test_too_warm_and_too_cool(self):
         warm = build(heating=heating(temp=22.0), battery={}, overview={}, weather={}, daily={}, now=NOW)
         self.assertEqual(warm["comfort"]["state"], "warm")
