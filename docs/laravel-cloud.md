@@ -73,3 +73,15 @@ run the same job twice. To run them separately instead, set
 ```sh
 cd backend && python -m app.worker
 ```
+
+## Forgotten password
+
+lifnaEnergy has no email reset yet. From the environment's **Commands** tab, run:
+
+```sh
+cd backend && python -m app.reset_password you@example.com
+```
+
+It prints a new random password once and signs that account out everywhere.
+Sign in with it and keep it in a password manager. The command output stays in
+Cloud's command history, so treat that history as private.

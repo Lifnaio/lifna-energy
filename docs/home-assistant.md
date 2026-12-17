@@ -15,16 +15,22 @@ OS or Supervised installs (64-bit ARM or x86).
    it on the device; the first build takes a while (often 10 to 20 minutes on a
    Home Assistant Green).
 4. Turn on **Show in sidebar** and choose **Start**.
-5. Open **lifnaEnergy** from the sidebar and create your account. This is a new,
-   local installation: it does not share data with a cloud instance.
+5. Open **lifnaEnergy** from the sidebar. Home Assistant administrators are signed
+   in automatically with their Home Assistant login. This is a new, local
+   installation: it does not share data or accounts with a cloud instance.
 6. In lifnaEnergy go to **Settings → Integrations** and connect what you have:
    GivEnergy (no setup if GivTCP runs in Home Assistant), Vaillant, Meross and Octopus.
 
 ## How it runs
 
 * Home Assistant's ingress serves the app at a path inside Home Assistant, so no
-  port is opened on your network. Home Assistant decides who can open the panel;
-  lifnaEnergy still asks for its own account the first time.
+  port is opened on your network. Home Assistant decides who can open the panel.
+* Signing in: when a Home Assistant administrator opens the panel, lifnaEnergy
+  links them to the installation's owner account (creating it if there is none)
+  and signs them in. It trusts the user headers only from the Supervisor's ingress
+  proxy (172.30.32.2), which removes any such headers a browser sends. Other Home
+  Assistant users see the normal sign-in form. Signing out lasts until the panel
+  is next opened.
 * The database (`lifna_energy.db`) and the key that encrypts saved logins
   (`credentials.key`) are in the add-on's `/data` folder, which Home Assistant
   includes in its backups. Keep backups private: they contain the encrypted logins
@@ -37,5 +43,6 @@ OS or Supervised installs (64-bit ARM or x86).
 ## Updating
 
 The add-on builds from the `main` branch of this repository (`LIFNA_REF` in
-`homeassistant/lifna_energy/build.yaml`). To update, rebuild the add-on from its
-page in Home Assistant. Database migrations run on start.
+`homeassistant/lifna_energy/Dockerfile`). Home Assistant offers an update when the
+add-on's version in `config.yaml` goes up; you can also rebuild it from its page.
+Database migrations run on start.

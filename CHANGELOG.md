@@ -6,6 +6,10 @@ All notable changes are documented here.
 
 ### Added
 
+- Home Assistant add-on: Home Assistant administrators are signed in
+  automatically with their Home Assistant login when they open the panel.
+- `python -m app.reset_password EMAIL` gives an account a new random password
+  and signs it out everywhere, for owners who cannot sign in.
 - Home Assistant add-on: lifnaEnergy runs inside Home Assistant (Home Assistant
   Green and other 64-bit installs), in the sidebar and the Home Assistant app
   through ingress, with its database and key in the add-on's backed-up `/data`.

@@ -8,9 +8,11 @@ from hashlib import scrypt, sha256
 from hmac import compare_digest
 from secrets import token_urlsafe
 
+import re
+
 from sqlalchemy import delete, exists, select
 from .config import get_settings
-from .db import Account, LoginSession, SessionLocal
+from .db import Account, LoginSession, SessionLocal, SettingRecord
 
 # Failed sign-ins per email inside a sliding window. The web process runs with
 # WEB_CONCURRENCY=1, so an in-process counter is enough to slow guessing.
@@ -70,6 +72,57 @@ def create_account(email: str, password: str) -> tuple[int, str]:
         db.commit()
         db.refresh(account)
         return account.id, _new_session(db, account.id)
+
+
+HOME_ASSISTANT_USER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def home_assistant_login(user_id: str, username: str | None, is_admin: bool) -> tuple[int, str] | None:
+    """Sign in a Home Assistant user that the Supervisor's ingress proxy vouched for.
+
+    A user already linked to an account gets a session. Otherwise only a Home
+    Assistant administrator is linked, to the installation's first account (the
+    owner), or to a new owner account when there is none yet. Anyone else uses
+    the normal sign-in form.
+    """
+    if not HOME_ASSISTANT_USER_ID.match(user_id or ""):
+        return None
+    key = f"home-assistant-user:{user_id}"
+    with SessionLocal() as db:
+        link = db.get(SettingRecord, key)
+        account = db.get(Account, int(link.value)) if link else None
+        if account is None:
+            if not is_admin:
+                return None
+            account = db.scalar(select(Account).order_by(Account.id).limit(1))
+            if account is None:
+                name = re.sub(r"[^a-z0-9._-]", "", (username or "").lower())[:60] or "owner"
+                # A random password nobody knows: this account signs in through Home Assistant.
+                account = Account(email=f"{name}@homeassistant.local", password_hash=_password_hash(token_urlsafe(32)))
+                db.add(account)
+                db.flush()
+            if link:
+                link.value = str(account.id)
+            else:
+                db.add(SettingRecord(key=key, value=str(account.id)))
+            db.commit()
+            db.refresh(account)
+        return account.id, _new_session(db, account.id)
+
+
+def reset_password(email: str, password: str) -> bool:
+    """Set a new password and end every session of the account. False if no such account."""
+    normalized = email.strip().lower()
+    with SessionLocal() as db:
+        account = db.scalar(select(Account).where(Account.email == normalized))
+        if account is None:
+            return False
+        account.password_hash = _password_hash(password)
+        db.execute(delete(LoginSession).where(LoginSession.account_id == account.id))
+        db.commit()
+    with _failed_lock:
+        _failed_logins.pop(normalized, None)
+    return True
 
 
 def _recent_failures(email: str, now: float) -> list[float]:
