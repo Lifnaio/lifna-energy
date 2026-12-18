@@ -13,3 +13,13 @@ DISPATCHES = '''query LifnaDispatches($device: String!) {
 COMPLETED_DISPATCHES = '''query LifnaCompletedDispatches($account: String!) {
   completedDispatches(accountNumber: $account) { start end delta }
 }'''
+# Octoplus events the account has joined: Saving Sessions and Power Downs (TURN_DOWN) and
+# Happy Hours (TURN_UP, WEEKEND_HAPPY_HOUR). Best effort: accounts not in Octoplus return an error.
+SAVING_SESSIONS = '''query LifnaSavingSessions($account: String!) {
+  savingSessions {
+    account(accountNumber: $account) {
+      hasJoinedCampaign
+      joinedEvents { eventId startAt endAt eventType }
+    }
+  }
+}'''

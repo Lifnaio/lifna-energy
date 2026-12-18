@@ -162,26 +162,52 @@ class VaillantPlugin(Plugin):
             if number is not None:
                 readings.append(DeviceReading(device_id, metric, number, now, "measured"))
 
-        async for system in api.get_systems(include_mpc=True):
+        def add_text(device_id: str, metric: str, value) -> None:
+            text = getattr(value, "value", value)
+            if isinstance(text, str) and text:
+                readings.append(DeviceReading(device_id, metric, text[:60], now, "measured"))
+
+        # RTS adds on/off cycles and operating time per device (TLI controllers such as sensoCOMFORT);
+        # myPyllant returns no statistics where the controller doesn't support it.
+        async for system in api.get_systems(include_mpc=True, include_rts=True):
             sid = str(system.id)
             add(sid, "outdoor_temp_c", getattr(system, "outdoor_temperature", None))
             add(sid, "flow_temp_c", _flow_temperature(system))
             add(sid, "x-vaillant-water_pressure_bar", getattr(system, "water_pressure", None))
             devices.append({"id": sid, "kind": "heating_system", "name": getattr(system.home, "home_name", None) or "Heating system"})
+            for circuit in getattr(system, "circuits", []) or []:
+                circuit_id = f"{sid}:circuit:{getattr(circuit, 'index', 0)}"
+                add(circuit_id, "x-vaillant-heating_curve", getattr(circuit, "heating_curve", None))
+                add(circuit_id, "x-vaillant-min_flow_c", getattr(circuit, "heating_flow_temperature_minimum_setpoint", None))
+                add(circuit_id, "x-vaillant-max_flow_c", getattr(circuit, "heating_flow_temperature_maximum_setpoint", None))
+                add(circuit_id, "x-vaillant-target_flow_c", getattr(circuit, "heating_circuit_flow_setpoint", None))
+                add(circuit_id, "x-vaillant-circuit_flow_c", getattr(circuit, "current_circuit_flow_temperature", None))
+                add_text(circuit_id, "x-vaillant-circuit_state", getattr(circuit, "circuit_state", None))
+                extra = getattr(circuit, "extra_fields", None) or {}
+                add_text(circuit_id, "x-vaillant-room_influence", extra.get("room_temperature_control_mode")
+                         or extra.get("roomTemperatureControlMode"))
             for zone in getattr(system, "zones", []):
                 zone_id = f"{sid}:zone:{zone.index}"
                 add(zone_id, "room_temp_c", zone.current_room_temperature)
                 add(zone_id, "room_setpoint_c", zone.desired_room_temperature_setpoint)
+                add(zone_id, "x-vaillant-quick_veto", 1.0 if getattr(zone, "quick_veto_end_date_time", None) else 0.0)
                 devices.append({"id": zone_id, "kind": "heating_zone", "name": zone.general.name})
             for dhw in getattr(system, "domestic_hot_water", []):
                 dhw_id = f"{sid}:dhw:{dhw.index}"
                 add(dhw_id, "dhw_temp_c", dhw.current_dhw_temperature)
                 add(dhw_id, "dhw_setpoint_c", dhw.tapping_setpoint)
+                boosting = getattr(dhw, "is_cylinder_boosting", None)
+                if isinstance(boosting, bool):
+                    add(dhw_id, "x-vaillant-dhw_boost", 1.0 if boosting else 0.0)
+                add_text(dhw_id, "x-vaillant-dhw_mode", getattr(dhw, "operation_mode_dhw", None))
                 devices.append({"id": dhw_id, "kind": "hot_water", "name": "Hot water"})
             for device in getattr(system, "devices", []):
                 power = getattr(device, "current_power", None)
                 if _number(power) is not None:
                     add(device.device_uuid, "heat_pump_electric_power_w", power)
+                # Cumulative counters; operation time is reported in minutes.
+                add(device.device_uuid, "x-vaillant-compressor_starts", getattr(device, "on_off_cycles", None))
+                add(device.device_uuid, "x-vaillant-compressor_minutes", getattr(device, "operation_time", None))
                 devices.append({"id": device.device_uuid, "kind": device.type or "device", "name": device.name_display})
         if not devices:
             raise PluginError("No heating systems were found on this myVAILLANT account.")

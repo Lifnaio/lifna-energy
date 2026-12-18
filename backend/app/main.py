@@ -816,6 +816,89 @@ def automation_plan(lifna_session: str | None = Cookie(default=None)) -> dict:
     return {**plan, "settings_saved": saved}
 
 
+class OptimiserSettingsBody(BaseModel):
+    engine: Literal["v2", "legacy"] = "v2"
+    heating_system: Literal["ufh", "radiators", "mixed"] = "ufh"
+    thermal_mass: Literal["high", "medium", "low"] = "medium"
+    heating_zones: int | None = Field(default=None, ge=1, le=30)
+    max_preheat_uplift_c: float = Field(default=1.0, ge=0, le=2)
+    adjustment_step_c: float = Field(default=0.5, ge=0.5, le=1)
+    min_target_duration_min: int = Field(default=120, ge=60, le=480)
+    preferred_block_min: int = Field(default=180, ge=60, le=720)
+    preferred_block_max: int = Field(default=360, ge=60, le=1440)
+    preferred_compressor_runtime_min: int = Field(default=30, ge=5, le=240)
+    short_cycle_threshold_min: int = Field(default=10, ge=3, le=60)
+    cycling_investigation_starts_per_hour: float = Field(default=3.0, ge=0.5, le=12)
+    cycling_sensitivity: Literal["low", "normal", "high"] = "normal"
+    max_efficient_flow_c: float = Field(default=40.0, ge=25, le=65)
+    min_saving_gbp: float = Field(default=0.10, ge=0, le=5)
+    priority: Literal["cost", "balanced", "comfort"] = "balanced"
+    heat_pump_min_output_kw: float | None = Field(default=None, gt=0, le=20)
+    heat_pump_max_output_kw: float | None = Field(default=None, gt=0, le=30)
+    heating_curve: float | None = Field(default=None, gt=0, le=4)
+    min_flow_c: float | None = Field(default=None, ge=15, le=50)
+    max_flow_c: float | None = Field(default=None, ge=25, le=75)
+    room_influence: Literal["auto", "inactive", "active"] = "auto"
+    optimise_weather_compensation: bool = False
+    battery_discharge_kw: float | None = Field(default=None, gt=0, le=15)
+    inverter_kw: float | None = Field(default=None, gt=0, le=15)
+    battery_charge_efficiency: float = Field(default=0.95, ge=0.7, le=1)
+    battery_discharge_efficiency: float = Field(default=0.95, ge=0.7, le=1)
+    battery_taper_from_pct: float = Field(default=90, ge=50, le=100)
+    battery_to_ev: bool = False
+    grid_import_limit_kw: float | None = Field(default=None, gt=0, le=100)
+    export_limit_kw: float | None = Field(default=None, ge=0, le=50)
+    solar_conservatism: float = Field(default=0.7, ge=0.2, le=1)
+    solar_tilt_deg: float | None = Field(default=None, ge=0, le=90)
+    solar_azimuth_deg: float | None = Field(default=None, ge=0, le=360)
+    min_forecast_confidence: float = Field(default=0.3, ge=0, le=1)
+    need_margin_pct: float = Field(default=10, ge=0, le=50)
+    hot_water_target_c: float | None = Field(default=None, ge=40, le=60)
+    hot_water_min_c: float = Field(default=40, ge=30, le=55)
+    cylinder_litres: float = Field(default=200, ge=50, le=500)
+    dhw_boost_heat_pump_only: bool = False
+    ev_charger_kw: float = Field(default=7.0, ge=1, le=22)
+    dispatch_household_rate: bool = True
+
+
+@app.get("/api/v1/optimiser/settings")
+def optimiser_settings(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Advanced optimisation preferences for the household, with the defaults where none are saved."""
+    from .domain.optimiser.settings import to_dict
+    from .optimiser_service import load_settings
+    settings, saved = load_settings(require_account(lifna_session).id)
+    return {**to_dict(settings), "saved": saved}
+
+
+@app.put("/api/v1/optimiser/settings")
+def save_optimiser_settings(body: OptimiserSettingsBody, lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .domain.optimiser.settings import from_dict, to_dict
+    from .optimiser_service import load_settings, save_settings
+    account = require_account(lifna_session)
+    if body.preferred_block_max < body.preferred_block_min:
+        raise HTTPException(status_code=400, detail="The longest preferred heating block must be at least the shortest.")
+    if body.min_flow_c is not None and body.max_flow_c is not None and body.max_flow_c <= body.min_flow_c:
+        raise HTTPException(status_code=400, detail="The maximum flow temperature must be above the minimum.")
+    save_settings(account.id, from_dict(body.model_dump()))
+    settings, saved = load_settings(account.id)
+    return {**to_dict(settings), "saved": saved}
+
+
+@app.get("/api/v1/heat-pump/performance")
+def heat_pump_performance(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Observed compressor cycling and COP. Metrics the telemetry can't support are listed as unavailable."""
+    from .optimiser_service import performance
+    return performance(require_account(lifna_session).id)
+
+
+@app.get("/api/v1/plan/history")
+def plan_history(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """The auditable decision history, and predicted against actual cost for completed days."""
+    from .optimiser_service import actual_vs_predicted, decision_history
+    account = require_account(lifna_session)
+    return {"decisions": decision_history(account.id), "actual_vs_predicted": actual_vs_predicted(account.id)}
+
+
 class BatteryControlBody(BaseModel):
     enabled: bool
     # Turning control on must say so explicitly; a stray request can't switch it on.

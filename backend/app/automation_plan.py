@@ -264,19 +264,66 @@ def gather(household_id: int, weather_source, now: datetime | None = None, sessi
 
 
 def plan_for(household_id: int, weather_source, now: datetime | None = None, sessions=SessionLocal) -> dict:
-    plan = build_plan(gather(household_id, weather_source, now, sessions))
+    """The plan shown on the Comfort page: the v2 optimiser by default, or the legacy planner if chosen or if v2 fails."""
+    from . import optimiser_service
+    settings, _ = optimiser_service.load_settings(household_id, sessions)
+    plan = None
+    if settings.engine == "v2":
+        try:
+            plan = optimiser_service.plan(household_id, weather_source, now, sessions)
+        except Exception:  # noqa: BLE001 - fall back to the planner that has run for months
+            logger.exception("v2 optimiser failed; using the legacy planner")
+            plan = None
+    if plan is None:
+        plan = build_plan(gather(household_id, weather_source, now, sessions))
+        if plan.get("available"):
+            plan["engine"] = "legacy"
+            if settings.engine == "v2":
+                plan.setdefault("notes", []).append("The new optimiser couldn't run, so this is the previous planner's plan.")
     if not plan.get("available"):
         return plan
     from . import control
     gate = control.gate(household_id, now, sessions)
     plan["control"] = {"battery": "live" if gate["open"] else "practice", "reason": gate["reason"]}
     if gate["open"]:
+        live_engine = control.live_engine(plan)
+        plan["control"]["engine"] = live_engine
         plan["message"] = ("Battery control is on: lifnaEnergy sets the GivEnergy charge slot and exports in saving events. "
                            "Heating and hot water are still in practice mode and nothing is sent to the heat pump.")
-        for item in plan["would_send"]:
-            if item["device"].startswith("givenergy"):
-                item["state"] = "live"
+        if live_engine != plan.get("engine"):
+            plan["message"] += (" Live battery commands still come from the previous planner until the new optimiser is "
+                                "allowed for live control (OPTIMISER_V2_LIVE=true on the server).")
+        else:
+            for item in plan["would_send"]:
+                if item["device"].startswith("givenergy"):
+                    item["state"] = "live"
     return plan
+
+
+def live_plan(household_id: int, plan: dict, weather_source, now: datetime | None = None, sessions=SessionLocal) -> dict:
+    """The plan battery control may act on. New optimiser behaviour is not used live unless the server allows it."""
+    from . import control
+    if not plan.get("available") or control.live_engine(plan) == plan.get("engine"):
+        return plan
+    legacy = build_plan(gather(household_id, weather_source, now, sessions))
+    legacy["engine"] = "legacy"
+    return legacy
+
+
+def request_replan(household_id: int, reason: str, sessions=SessionLocal) -> None:
+    """Ask the planner loop to plan again soon (an Octopus dispatch or event changed)."""
+    from .integrations.octopus_platform.store import Store
+    Store(household_id, sessions).put("replan", {"reason": reason, "at": datetime.now(timezone.utc).isoformat()})
+
+
+def _take_replan(household_id: int, sessions=SessionLocal) -> str | None:
+    from .integrations.octopus_platform.store import Store
+    store = Store(household_id, sessions)
+    request = store.get("replan")
+    if not request:
+        return None
+    store.put("replan", {})
+    return request.get("reason")
 
 
 # Logging: one compact line per half-hour, kept for a month, to compare plans with what happened.
@@ -317,18 +364,37 @@ def households_with_settings(sessions=SessionLocal) -> list[int]:
 
 
 async def planner_loop(stop, weather_for) -> None:
-    """Every half-hour, plan for each household with comfort settings and log the plan. Sends nothing."""
+    """Every half-hour, and soon after an Octopus dispatch or event changes, plan for each household and log it.
+
+    Battery commands are queued only through ``control.sync_battery``, which checks the safety gate and the plan's
+    validation. Heating and hot water are never sent.
+    """
     import asyncio
+
+    from . import optimiser_service
+
+    last_slot: dict[int, datetime] = {}
 
     def run_once():
         now = datetime.now(timezone.utc)
+        slot = _floor_slot(now)
         for household_id in households_with_settings():
+            reason = _take_replan(household_id)
+            if last_slot.get(household_id) == slot and not reason:
+                continue
+            last_slot[household_id] = slot
             try:
-                plan = plan_for(household_id, weather_for(household_id), now)
+                weather = weather_for(household_id)
+                plan = plan_for(household_id, weather, now)
+                if reason and plan.get("available"):
+                    plan.setdefault("notes", []).append(f"Re-planned because {reason.replace('_', ' ')}.")
                 log_plan(household_id, plan)
                 from . import control
-                control.sync_battery(household_id, plan, now)
+                result = control.sync_battery(household_id, live_plan(household_id, plan, weather, now), now)
+                plan["dispatched"], plan["dispatch_note"] = bool(result), control.last_dispatch_note(household_id)
+                optimiser_service.log_decision(household_id, plan)
                 prune_log(household_id, now)
+                optimiser_service.prune(household_id, now)
             except Exception:  # noqa: BLE001 - one household must not stop the others
                 logger.exception("practice plan failed for a household")
 
@@ -337,9 +403,7 @@ async def planner_loop(stop, weather_for) -> None:
             await asyncio.to_thread(run_once)
         except Exception:  # noqa: BLE001
             logger.exception("practice planner loop failed")
-        now = datetime.now(timezone.utc)
-        wait = (_floor_slot(now) + SLOT + timedelta(minutes=1) - now).total_seconds()
         try:
-            await asyncio.wait_for(stop.wait(), timeout=max(60, wait))
+            await asyncio.wait_for(stop.wait(), timeout=60)
         except asyncio.TimeoutError:
             pass
