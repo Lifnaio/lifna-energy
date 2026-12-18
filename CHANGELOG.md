@@ -6,6 +6,29 @@ All notable changes are documented here.
 
 ### Added
 
+- Whole-house optimiser (v2), in practice mode by default: a time-stepped battery
+  simulation that only asks for charge it can physically reach and meets essential
+  needs from the reliable off-peak window (Intelligent Octopus smart-charge slots
+  are used, never depended on); heating targets in blocks of at least two hours
+  with a minimum worthwhile saving and cycling penalties; a two-node building
+  model with weather compensation and room influence; hot water reheats only when
+  the cylinder needs them, by normal heat pump production; a solar forecast with a
+  conservative estimate; deterministic plan validation (blocking errors are never
+  dispatched); stable command keys; a 48-hour horizon where prices allow; and a
+  baseline costed from the same forecasts with stored energy accounted for.
+- Battery control now skips plans that fail validation, supersedes queued commands
+  from older plans, and only uses the new optimiser's decisions live when
+  `OPTIMISER_V2_LIVE=true` is also set.
+- Comfort page: plan summary, a timeline that fits phones (price, battery, charge,
+  heating, hot water, EV, solar), explanations, plan checks, heat pump performance
+  and advanced optimisation settings.
+- Octopus: joined Saving Sessions, Power Downs and Happy Hours are read from the
+  Octoplus API and planned for, alongside events added by hand; the plan is
+  recalculated when Octopus changes a dispatch or an event.
+- Vaillant: compressor on/off cycles and operating time (RTS), heating curve, flow
+  limits, target flow, room influence mode, quick veto and boost state are read;
+  cycling metrics and COP are shown with unavailable metrics named, never estimated.
+
 - Battery control (off by default): with `ALLOW_LIVE_COMMANDS=true` on the server
   and the switch on the Comfort page, the planner sets the GivEnergy charge slot
   and target for the next cheap window and exports in Octopus saving events.

@@ -22,8 +22,6 @@ worthwhile saving plus an allowance per extra penalty point.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
-
 from .settings import OptimiserSettings
 from .tariff import Interval, hm, runs, span
 from .thermal import HeatPumpParams, SlotConditions, ThermalParams, ThermalStep, calibrate, simulate
@@ -83,13 +81,13 @@ def in_window(when, start: str, end: str) -> bool:
 
 def penalties(c: Candidate, intervals: list[Interval], dhw: list[float], settings: OptimiserSettings,
               baseline: Candidate | None = None) -> dict:
-    changes = sum(1 for a, b in zip(c.setpoints, c.setpoints[1:]) if a != b)
+    changes = sum(1 for a, b in zip(c.setpoints, c.setpoints[1:], strict=False) if a != b)
     short = sum(1 for block in to_blocks(c.setpoints, c.kinds)
                 if block.kind not in ("event",) and (block.last - block.first + 1) * 30 < settings.min_target_duration_min
                 and block.first > 0 and block.last < len(c.setpoints) - 1)
     low_load = sum(s.low_load_share * 0.5 for s in c.steps)
     high_flow = sum(0.5 for s in c.steps if s.flow_c is not None and s.heat_kwh > 0 and s.flow_c > settings.max_efficient_flow_c)
-    interruptions = sum(1 for a, b in zip(c.steps, c.steps[1:]) if a.heat_kwh > 0.05 and b.heat_kwh < 0.01)
+    interruptions = sum(1 for a, b in zip(c.steps, c.steps[1:], strict=False) if a.heat_kwh > 0.05 and b.heat_kwh < 0.01)
     overlap = sum(0.5 for i, k in enumerate(c.kinds) if k == "preheat" and dhw[i] > 0)
     out = {"target_changes": float(changes), "short_blocks": 3.0 * short, "low_load_hours": round(low_load, 2),
            "high_flow_hours": high_flow, "interruptions": 2.0 * interruptions, "hot_water_overlap_hours": overlap}
@@ -101,7 +99,7 @@ def penalties(c: Candidate, intervals: list[Interval], dhw: list[float], setting
 
 def to_blocks(setpoints: list[float | None], kinds: list[str]) -> list[Block]:
     blocks: list[Block] = []
-    for i, (sp, kind) in enumerate(zip(setpoints, kinds)):
+    for i, (sp, kind) in enumerate(zip(setpoints, kinds, strict=False)):
         if blocks and blocks[-1].setpoint_c == sp and blocks[-1].last == i - 1:
             blocks[-1].last = i
             if blocks[-1].kind == "steady" and kind != "steady":
@@ -319,6 +317,3 @@ def block_minutes(block: Block) -> int:
 def heating_hours(steps: list[ThermalStep]) -> float:
     return sum(0.5 for s in steps if s.heat_kwh > 0.02)
 
-
-__all__ = ["Block", "Candidate", "HeatingPlan", "plan_heating", "to_blocks", "season_for", "heating_hours", "block_minutes",
-           "in_window", "timedelta"]

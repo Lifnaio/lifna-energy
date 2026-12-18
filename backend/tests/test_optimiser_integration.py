@@ -1,7 +1,7 @@
 """The v2 optimiser wired into battery control, decision history and Octopus events. External APIs are mocked."""
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 

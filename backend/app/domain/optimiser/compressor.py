@@ -67,7 +67,7 @@ def counter_metrics(samples: list[CounterSample], max_gap: timedelta = timedelta
         return out
     seconds = starts = runtime = runtime_seconds = 0.0
     worst = None
-    for a, b in zip(clean, clean[1:]):
+    for a, b in zip(clean, clean[1:], strict=False):
         gap = b.at - a.at
         if gap > max_gap:
             out.gaps += 1
@@ -160,7 +160,7 @@ def event_metrics(samples: list[StateSample], short_cycle_min: float = 10.0,
     by_mode: dict[str, float] = {}
     modulation, deltas = [], []
     broken_by_gap = set()
-    for a, b in zip(clean, clean[1:]):
+    for a, b in zip(clean, clean[1:], strict=False):
         gap = b.at - a.at
         if gap > max_gap or a.running is None:
             if current is not None:
@@ -208,7 +208,7 @@ def event_metrics(samples: list[StateSample], short_cycle_min: float = 10.0,
                     out.short_cycles_excluded += 1
                 else:
                     out.short_cycles += 1
-    gaps_between = [(b.start - a.end).total_seconds() / 60 for a, b in zip(runs, runs[1:])]
+    gaps_between = [(b.start - a.end).total_seconds() / 60 for a, b in zip(runs, runs[1:], strict=False)]
     if gaps_between:
         out.mean_time_between_cycles_min = round(sum(gaps_between) / len(gaps_between), 1)
     out.duty_cycle = round(on_seconds / observed, 3)

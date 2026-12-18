@@ -17,7 +17,7 @@ when the sky is changeable. Forecast generation is never treated as guaranteed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import asin, cos, degrees, pi, radians, sin
 
 PERFORMANCE_RATIO = 0.8
@@ -95,7 +95,7 @@ def forecast(array: Array | None, starts: list[datetime], hourly: dict[datetime,
         covered += 1
         factor = 1.0
         if array.tilt_deg is not None:
-            mid = start.replace(minute=start.minute + 15) if start.minute < 45 else start
+            mid = start + timedelta(minutes=15)
             el, az = sun_position(mid, array.latitude, array.longitude)
             factor = plane_factor(ghi, cloud, el, az, array.tilt_deg, array.azimuth_deg if array.azimuth_deg is not None else 180)
         kwh = max(0.0, ghi / 1000 * factor * array.kwp * PERFORMANCE_RATIO * array.calibration * 0.5)

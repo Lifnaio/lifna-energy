@@ -50,6 +50,50 @@ issue (GivEnergy charge slot and force export, Vaillant quick veto and hot water
 boost). Each passes `validate_command` in Simulate mode, which can only answer
 "simulated".
 
+## Optimiser v2 (practice mode)
+
+`GET /api/v1/plan` now uses the v2 optimiser in `backend/app/domain/optimiser/`
+(set `engine` to `legacy` in the optimiser settings to go back). It falls back
+to the legacy planner if v2 raises. It is still practice mode: every command is
+"simulated".
+
+- **Battery** (`battery.py`): one target per reliable cheap window, covering the
+  house until the next reliable window using the low solar estimate plus a
+  margin. Charging is simulated in 5-minute steps with the inverter limit, the
+  taper above 90% and round-trip losses, so a target that can't be reached is
+  flagged and the shortfall moved into an earlier window. Short EV dispatch
+  slots are used opportunistically, never as the main charge.
+- **Heating** (`heating.py`, `thermal.py`): steady by default. A two-node
+  house model (air and emitters/fabric) with the weather-compensation curve and
+  COP estimates candidate pre-heat and coast plans. A change is only chosen if
+  it saves more than `min_saving_gbp` after a cycling penalty (target changes,
+  blocks shorter than `min_target_duration_min`, low-load hours, high flow
+  temperatures, hot water overlap). Manual quick vetoes are left alone.
+- **Hot water** (`hot_water.py`): predicts the cylinder temperature and reheats
+  only when it would fall below the minimum, in the latest reliable cheap window
+  before the need. Normal heat-pump production by default; boost is not used
+  unless `dhw_boost_heat_pump_only` is set, because boost may run the immersion.
+  Legionella schedules are avoided and kept.
+- **Validation** (`validation.py`): every plan is checked (prices, stale data,
+  reserve, energy balance, overlaps, A→B→A heating changes, comfort range,
+  cycling risk). A plan with a blocking finding is never dispatched.
+- **Baseline**: steady heating, the same hot water and the battery on
+  self-use with no grid charging. The saving includes the value of stored
+  battery and thermal energy left at the end of the horizon.
+- **Octopus events**: Saving Sessions, Power Downs and Happy Hours the account
+  has joined are fetched from the Octopus API every 30 minutes and merged with
+  any entered by hand. A change in events or dispatches triggers a replan.
+
+Settings: `GET/PUT /api/v1/optimiser/settings` (also on the Comfort page under
+Advanced settings). Heat pump starts, runtime and COP from Vaillant counters:
+`GET /api/v1/heat-pump/performance`. Every plan, its checks and its would-be
+commands are logged with a plan id: `GET /api/v1/plan/history`.
+
+**Live battery control still uses the legacy plan** unless the hosting
+environment sets `OPTIMISER_V2_LIVE=true` (default false), on top of every gate
+below. Queued commands from a superseded plan are dropped and never sent.
+Heating and hot water commands are never sent by v2.
+
 ## Battery control
 
 The first real control. It is off until all of these hold (`backend/app/control.py`):

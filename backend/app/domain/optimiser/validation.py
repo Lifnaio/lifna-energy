@@ -49,7 +49,7 @@ def validate(plan: dict, commands: list[dict], ctx: Context) -> dict:
 
     # Time grid: strictly consecutive UTC half-hours (handles the 23- and 25-hour days at the clock changes).
     starts = [datetime.fromisoformat(s["start"]) for s in slots]
-    for a, b in zip(starts, starts[1:]):
+    for a, b in zip(starts, starts[1:], strict=False):
         if b - a != SLOT:
             add(_f(BLOCKING, "time_grid", f"Half-hours are not consecutive at {a.isoformat()}.", a.isoformat()))
             break
@@ -120,9 +120,9 @@ def validate(plan: dict, commands: list[dict], ctx: Context) -> dict:
                           if start <= datetime.fromisoformat(s["start"]) < end)
         if not price_known and c["device"].startswith("givenergy"):
             add(_f(BLOCKING, "tariff", f"{c['summary']} covers half-hours with no price.", c["start"]))
-    for device, items in by_device.items():
+    for _device, items in by_device.items():
         items = sorted(items, key=lambda c: c["start"])
-        for a, b in zip(items, items[1:]):
+        for a, b in zip(items, items[1:], strict=False):
             if datetime.fromisoformat(b["start"]) < datetime.fromisoformat(a["end"]):
                 add(_f(BLOCKING, "overlap", f"{a['summary']} overlaps {b['summary']}.", b["start"]))
     for a in by_device.get("givenergy:battery", []):
@@ -133,7 +133,7 @@ def validate(plan: dict, commands: list[dict], ctx: Context) -> dict:
     # Heating stability and comfort.
     setpoints = [(s.get("heating") or {}).get("setpoint_c") for s in slots]
     kinds = [(s.get("heating") or {}).get("action") for s in slots]
-    changes = sum(1 for a, b in zip(setpoints, setpoints[1:]) if a != b)
+    changes = sum(1 for a, b in zip(setpoints, setpoints[1:], strict=False) if a != b)
     per_day = changes / max(1, len(slots) / 48)
     if per_day > ctx.max_target_changes_per_day:
         add(_f(WARNING, "heating_stability", f"{changes} heating target changes in the plan."))
@@ -159,8 +159,8 @@ def validate(plan: dict, commands: list[dict], ctx: Context) -> dict:
     if risk == "high":
         add(_f(WARNING, "cycling", (plan.get("cycling") or {}).get("predicted", {}).get("text", "High cycling risk.")))
     hw = [s.get("cylinder_c") for s in slots if s.get("cylinder_c") is not None]
-    if hw and min(hw) < ctx.hot_water_min_c - 3:
-        add(_f(WARNING, "hot_water", f"The cylinder is predicted to fall to {min(hw):.0f}°."))
+    if hw and min(hw) < ctx.hot_water_min_c - 1:
+        add(_f(WARNING, "hot_water", "The hot water cylinder is predicted to run low before it can be reheated."))
 
     blocking = [f for f in findings if f["severity"] == BLOCKING]
     return {"eligible": not blocking, "status": "blocked" if blocking else ("warnings" if any(f["severity"] == WARNING for f in findings) else "valid"),

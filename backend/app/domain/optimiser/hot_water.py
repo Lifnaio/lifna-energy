@@ -38,6 +38,10 @@ class Cylinder:
     output_kw: float = 3.5
     cop: float = 2.8
     boost_heat_pump_only: bool = False
+    cold_c: float = 10.0
+    # A stratified cylinder still delivers water above ``min_c`` from the top until roughly this share of the
+    # heat above cold water is used, so a fully mixed model would ask for reheats far too often.
+    stratification: float = 0.6
     legionella: tuple = ()  # (weekday 0-6, "HH:MM", minutes) programmes to stay clear of
 
 
@@ -78,6 +82,11 @@ def predict(cyl: Cylinder, intervals: list[Interval], reheat: list[float] | None
     return out
 
 
+def _floor(cyl: Cylinder) -> float:
+    """Mixed-equivalent temperature below which the top of the cylinder is no longer hot enough."""
+    return cyl.cold_c + (cyl.min_c - cyl.cold_c) * cyl.stratification
+
+
 def _clashes_legionella(cyl: Cylinder, iv: Interval) -> bool:
     when = local(iv.start)
     for weekday, start, minutes in cyl.legionella:
@@ -109,7 +118,7 @@ def plan_hot_water(cyl: Cylinder, intervals: list[Interval], connected: bool) ->
     reasons, decisions, total_heat = [], [], 0.0
     for _ in range(4):
         temps = predict(cyl, intervals, minutes)
-        need_at = next((i for i, t in enumerate(temps) if t is not None and t < cyl.min_c), None)
+        need_at = next((i for i, t in enumerate(temps) if t is not None and t < _floor(cyl)), None)
         if need_at is None:
             break
         window = next(((a, min(b, need_at)) for a, b in reversed(reliable) if a < need_at), None)
@@ -122,11 +131,11 @@ def plan_hot_water(cyl: Cylinder, intervals: list[Interval], connected: bool) ->
         if placed is None:
             break
         added, heat, reason = placed
-        minutes = [a + b for a, b in zip(minutes, added)]
+        minutes = [a + b for a, b in zip(minutes, added, strict=False)]
         total_heat += heat
         reasons.append(reason)
         decisions.append({"kind": "hot_water", "code": "reheat", "at": intervals[added.index(next(m for m in added if m))].start.isoformat(),
-                          "text": reason})
+                          "text": reason, "summary": True})
     temps = predict(cyl, intervals, minutes)
     if not reasons:
         lowest = min((t for t in temps if t is not None), default=cyl.temp_c)

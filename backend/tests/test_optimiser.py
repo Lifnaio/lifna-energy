@@ -101,7 +101,7 @@ class OriginalPlanRegression(unittest.TestCase):
         heating = [c for c in plan["commands"] if c["device"] == "vaillant:zones"]
         self.assertLessEqual(len(heating), 2)
         setpoints = [s["heating"]["setpoint_c"] for s in plan["slots"]]
-        self.assertLessEqual(sum(1 for a, b in zip(setpoints, setpoints[1:]) if a != b), 2)
+        self.assertLessEqual(sum(1 for a, b in zip(setpoints, setpoints[1:], strict=False) if a != b), 2)
         self.assertNotEqual(slot_at(plan, "06:00")["heating"]["action"], "preheat")
         boosts = [c for c in plan["commands"] if c["action"] == "boost"]
         self.assertEqual(boosts, [])
@@ -133,7 +133,7 @@ class BatteryFeasibility(unittest.TestCase):
         ivs = classify(intervals(price=price, base=0.35))
         loads = [iv.base_kwh for iv in ivs]
         plan = bat.plan_battery(reference_battery(), 20.0, ivs, loads)
-        early, late = plan.windows[0], plan.windows[1]
+        early, _late = plan.windows[0], plan.windows[1]
         self.assertEqual(hm(ivs[early.first].start), "01:00")
         self.assertGreater(early.target_pct, early.required_pct - 1)
         self.assertIn("earlier", " ".join(plan.reasons[early.first:early.last + 1]).lower())
@@ -190,7 +190,7 @@ class HeatingStability(unittest.TestCase):
 
     def test_05_no_oscillation_between_20_and_21(self):
         h = self.heat()
-        changes = sum(1 for a, b in zip(h.setpoints, h.setpoints[1:]) if a != b)
+        changes = sum(1 for a, b in zip(h.setpoints, h.setpoints[1:], strict=False) if a != b)
         self.assertLessEqual(changes, 2)
         for block in h.blocks[1:-1]:
             self.assertGreaterEqual((block.last - block.first + 1) * 30, 120)
@@ -400,7 +400,8 @@ class Forecasting(unittest.TestCase):
                                         battery=reference_battery(usable_kwh=9.5), comfort=comfort(season="off")))
         dull = optimise(engine_inputs(dispatch=(), intervals=intervals(solar=0.0, base=0.12),
                                       battery=reference_battery(usable_kwh=9.5), comfort=comfort(season="off")))
-        target = lambda plan: next(w for w in plan["battery_windows"] if w["when"] == "23:30–05:30")["target_pct"]
+        def target(plan):
+            return next(w for w in plan["battery_windows"] if w["when"] == "23:30–05:30")["target_pct"]
         self.assertGreater(target(dull), target(bright))
 
     def test_solar_model_and_calibration(self):
@@ -466,7 +467,7 @@ class ValidationAndCommands(unittest.TestCase):
         spring = half_hours(datetime(2027, 3, 28, 0, 0, tzinfo=UTC), 48)  # clocks go forward at 01:00 UTC
         autumn = half_hours(datetime(2026, 10, 24, 23, 0, tzinfo=UTC), 50)  # local day of 25 hours
         for starts in (spring, autumn):
-            self.assertTrue(all(b - a == SLOT for a, b in zip(starts, starts[1:])))
+            self.assertTrue(all(b - a == SLOT for a, b in zip(starts, starts[1:], strict=False)))
         local_spring = [hm(s) for s in spring]
         self.assertNotIn("01:30", local_spring)  # 01:00–02:00 local doesn't exist that day
         self.assertEqual([hm(s) for s in autumn].count("01:30"), 2)  # it happens twice in October

@@ -16,6 +16,7 @@ Order of work for one plan:
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 from datetime import datetime, timedelta
 
 from . import battery as bat
@@ -47,7 +48,7 @@ class HouseState:
 class EngineInputs:
     now: datetime
     intervals: list[Interval]
-    comfort: object  # domain.planner.ComfortSettings
+    comfort: Any  # domain.planner.ComfortSettings
     settings: OptimiserSettings = field(default_factory=OptimiserSettings)
     state: HouseState = field(default_factory=HouseState)
     dispatches: tuple = ()
@@ -69,7 +70,7 @@ def _marginal(intervals: list[Interval], plan: bat.BatteryPlan | None, spec: bat
     if plan is None or spec is None:
         return prices
     out, stored_cost = [], None
-    for i, iv in enumerate(intervals):
+    for i, _iv in enumerate(intervals):
         if plan.modes[i] == "charge":
             stored_cost = prices[i] / (spec.charge_efficiency * spec.discharge_efficiency)
         r = plan.results[i]
@@ -176,7 +177,7 @@ def optimise(inputs: EngineInputs) -> dict:
 
     def cost(rows):
         return sum(r.grid_in * (iv.import_pence or 0.0) - r.grid_out * (iv.export_pence or 0.0)
-                   for r, iv in zip(rows, intervals)) / 100
+                   for r, iv in zip(rows, intervals, strict=False)) / 100
 
     plan_cost, base_cost = cost(results), cost(base_results)
     # Value what's left in the stores at the end at what it would cost to replace in the next reliable cheap power.
@@ -264,7 +265,15 @@ def optimise(inputs: EngineInputs) -> dict:
     actions.sort(key=lambda a: (a["start"], a["kind"]))
 
     # Explanations.
-    decisions = list(h.decisions) + list(hw.decisions)
+    decisions = list(h.decisions)
+    reheats = [d for d in hw.decisions if d.get("code") == "reheat"]
+    if len(reheats) > 1:
+        times = ", ".join(c["summary"].split("window ")[-1].split(" (")[0] for c in commands if c["device"] == "vaillant:hot_water")
+        decisions.append({"kind": "hot_water", "code": "reheat", "at": reheats[0]["at"],
+                          "text": f"Hot water reheats {len(reheats)} times ({times}), each only when the cylinder is predicted "
+                                  "to run low, by normal heat pump production."})
+    else:
+        decisions += list(hw.decisions)
     for w in windows:
         if w["target_pct"]:
             decisions.append({"kind": "battery", "code": "charge" if w["feasible"] else "charge_short", "at": w["start"], "text": w["reason"]})
@@ -335,7 +344,8 @@ def optimise(inputs: EngineInputs) -> dict:
                   min_forecast_confidence=s.min_forecast_confidence, target_c=target, band_c=band,
                   min_target_duration_min=s.min_target_duration_min, battery_to_ev=s.battery_to_ev,
                   grid_import_limit_kw=s.grid_import_limit_kw, export_limit_kw=s.export_limit_kw,
-                  manual_override=st.manual_override, hot_water_min_c=s.hot_water_min_c)
+                  manual_override=st.manual_override,
+                  hot_water_min_c=cyl.cold_c + (cyl.min_c - cyl.cold_c) * cyl.stratification)
     plan["validation"] = validate(plan, commands, ctx)
     plan["would_send"] = [{**item, "state": "simulated"} for item in commands]
     return plan
