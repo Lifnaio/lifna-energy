@@ -63,6 +63,15 @@ class CrossSiteWriteTests(unittest.TestCase):
         selection = OnboardingSelection(location={"latitude": 51.5, "longitude": -0.1, "timezone": "Europe/London", "name": "London", "extra": "ignored"})
         self.assertEqual(selection.location.timezone, "Europe/London")
 
+    def test_household_questions_require_sign_in_and_validate(self):
+        from app.main import HouseholdAnswers
+        from pydantic import ValidationError
+        self.assertEqual(self.client.get("/api/v1/onboarding/household").status_code, 401)
+        self.assertEqual(HouseholdAnswers().model_dump(exclude_none=True), {"thermostats": [], "devices": []})
+        for bad in ({"out_from": "25:00"}, {"showers_per_day": 99}, {"thermostats": ["unknown"]}, {"unknown_field": 1}):
+            with self.assertRaises(ValidationError):
+                HouseholdAnswers(**bad)
+
 
 if __name__ == "__main__":
     unittest.main()

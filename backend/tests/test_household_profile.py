@@ -98,6 +98,37 @@ class StoredDataTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hp.add_note(1, "   ", NOW, self.sessions)
 
+    def test_setup_answers_become_notes_and_replace_earlier_ones(self):
+        hp.add_note(1, "Two showers each morning", NOW, self.sessions)
+        answers = {"home_daytime": "out_weekdays", "out_from": "08:30", "out_to": "17:30", "secondary_heat": "log_burner",
+                   "secondary_heat_room": "living room", "secondary_heat_from": "18:00", "secondary_heat_to": "22:00",
+                   "cold_rooms": "Back bedroom", "showers_per_day": 2, "hot_water_busy": "morning",
+                   "thermostats": ["vaillant", "meross"], "thermostats_held_open": True, "cooling": "none"}
+        result = hp.save_setup_answers(1, answers, NOW, self.sessions)
+        texts = [n["text"] for n in hp.notes(1, self.sessions)]
+        self.assertIn("The home is usually empty on weekdays from 08:30 to 17:30.", texts)
+        self.assertIn("The home has a log burner in the living room, usually lit from 18:00 to 22:00.", texts)
+        self.assertIn("Rooms that run cold: Back bedroom.", texts)
+        self.assertIn("Hot water use: about 2 showers a day, mostly in the morning.", texts)
+        self.assertIn("Thermostats and controls in the home: Vaillant heat pump controls and Meross smart thermostats.", texts)
+        self.assertIn("Some thermostats are left at a high setpoint so their valves stay open.", texts)
+        self.assertEqual(texts[-1], "Two showers each morning")  # chat notes are kept
+        self.assertEqual(result["saved"], len(texts) - 1)
+        self.assertTrue(all(n["source"] == "setup" for n in hp.notes(1, self.sessions)[:-1]))
+        self.assertEqual(hp.setup_answers(1, self.sessions), answers)
+        # Answering again replaces the earlier setup notes rather than piling up.
+        hp.save_setup_answers(1, {"feels": "cold"}, NOW, self.sessions)
+        self.assertEqual([n["text"] for n in hp.notes(1, self.sessions)],
+                         ["Someone in the home feels the cold.", "Two showers each morning"])
+        hp.save_setup_answers(1, {}, NOW, self.sessions)
+        self.assertEqual([n["text"] for n in hp.notes(1, self.sessions)], ["Two showers each morning"])
+
+    def test_setup_answers_never_create_plan_adjustments(self):
+        from app import plan_adjustments
+        hp.save_setup_answers(1, {"secondary_heat": "log_burner", "cold_rooms": "Bedroom 2", "thermostats_held_open": True},
+                              NOW, self.sessions)
+        self.assertEqual(plan_adjustments.load(1, self.sessions), [])
+
     def test_profile_uses_every_thermostat(self):
         store = PluginStore(self.sessions)
         store.save_readings(1, "org.lifnaenergy.vaillant", [
