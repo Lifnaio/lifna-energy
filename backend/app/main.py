@@ -1076,7 +1076,7 @@ def assistant_loaders(account) -> dict:
         "set_secondary_heat": lambda heat_source, room, note, **times: plan_adjustments.add(
             household, "secondary_heat", {"heat_source": heat_source, "room": room, **times}, note),
         "set_priority_room": lambda room, note: plan_adjustments.add(household, "priority_room", {"room": room}, note),
-        "remove_plan_adjustment": lambda id: plan_adjustments.remove(household, id),
+        "withdraw_plan_suggestion": lambda id: plan_adjustments.withdraw(household, id),
     }
 
 
@@ -1099,6 +1099,29 @@ def assistant_briefing_data(household_id: int) -> dict | None:
     connected = (context.get("heating") or {}).get("connected") or (context.get("solar_battery") or {}).get("connected") \
         or ((context.get("costs_week") or {}).get("costs") or {}).get("available")
     return context if connected else None
+
+
+@app.get("/api/v1/plan/adjustments")
+def plan_adjustments_view(lifna_session: str | None = Cookie(default=None)) -> dict:
+    """The assistant's plan suggestions waiting for approval, and the approved adjustments in use."""
+    from . import plan_adjustments
+    return plan_adjustments.view(require_account(lifna_session).id)
+
+
+@app.post("/api/v1/plan/adjustments/{adjustment_id}/{action}")
+def plan_adjustment_action(adjustment_id: str, action: Literal["approve", "dismiss"],
+                           lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Only the household, signed in, approves a suggestion or dismisses/removes an adjustment. The assistant can't."""
+    from . import plan_adjustments
+    household = require_account(lifna_session).id
+    try:
+        if action == "approve":
+            plan_adjustments.approve(household, adjustment_id)
+        else:
+            plan_adjustments.remove(household, adjustment_id)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    return plan_adjustments.view(household)
 
 
 @app.get("/api/v1/assistant/insights")

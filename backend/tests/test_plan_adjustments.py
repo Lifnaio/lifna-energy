@@ -32,9 +32,40 @@ class AdjustmentTests(unittest.TestCase):
         pa.add(1, "priority_room", {"room": "Bedroom"}, "The bedroom is always cold", sessions=self.sessions)
         pa.add(1, "priority_room", {"room": "bedroom"}, sessions=self.sessions)
         pa.add(1, "thermostats_held_open", {"source": "Meross"}, sessions=self.sessions)
-        kinds = [(a["kind"], a["params"]) for a in pa.load(1, self.sessions)]
-        self.assertEqual(kinds, [("priority_room", {"room": "bedroom"}), ("thermostats_held_open", {"source": "meross"})])
+        kinds = [(a["kind"], a["params"], a["status"]) for a in pa.load(1, self.sessions)]
+        self.assertEqual(kinds, [("priority_room", {"room": "bedroom"}, "pending"),
+                                 ("thermostats_held_open", {"source": "meross"}, "pending")])
+        self.assertEqual(pa.active(1, self.sessions), [])
         self.assertEqual(pa.load(2, self.sessions), [])
+
+    def test_only_approved_adjustments_are_active(self):
+        first = pa.add(1, "priority_room", {"room": "Bedroom"}, sessions=self.sessions)["adjustment"]
+        pa.approve(1, first["id"], sessions=self.sessions)
+        self.assertEqual([a["id"] for a in pa.active(1, self.sessions)], [first["id"]])
+        # A new suggestion for the same room waits; the approved one stays in force until it is approved.
+        second = pa.add(1, "priority_room", {"room": "Main bedroom"}, sessions=self.sessions)["adjustment"]
+        self.assertEqual([a["id"] for a in pa.active(1, self.sessions)], [first["id"]])
+        self.assertEqual([a["id"] for a in pa.pending(1, self.sessions)], [second["id"]])
+        self.assertFalse(pa.add(1, "priority_room", {"room": "Bedroom"}, sessions=self.sessions)["saved"])
+
+    def test_assistant_can_withdraw_only_its_pending_suggestions(self):
+        item = pa.add(1, "thermostats_held_open", {"source": "meross"}, sessions=self.sessions)["adjustment"]
+        pa.approve(1, item["id"], sessions=self.sessions)
+        with self.assertRaises(ValueError):
+            pa.withdraw(1, item["id"], self.sessions)
+        other = pa.add(1, "priority_room", {"room": "Bedroom"}, sessions=self.sessions)["adjustment"]
+        pa.withdraw(1, other["id"], self.sessions)
+        self.assertEqual([a["id"] for a in pa.load(1, self.sessions)], [item["id"]])
+
+    def test_adjustments_saved_before_approval_existed_wait_for_approval(self):
+        import json
+        from app.db import SettingRecord
+        with self.sessions() as db:
+            db.add(SettingRecord(key="plan_adjustments:1", value=json.dumps([
+                {"id": "old1", "kind": "priority_room", "params": {"room": "Bedroom"}, "note": None, "created_at": "x"}])))
+            db.commit()
+        self.assertEqual(pa.active(1, self.sessions), [])
+        self.assertEqual(pa.view(1, self.sessions)["pending"][0]["id"], "old1")
 
     def test_remove(self):
         item = pa.add(1, "priority_room", {"room": "Bedroom"}, sessions=self.sessions)["adjustment"]
@@ -65,7 +96,9 @@ class AdjustmentTests(unittest.TestCase):
                                                          DeviceReading("bed1", "room_setpoint_c", 26.0, live, "measured")])
         store.state(1, "org.lifnaenergy.meross").put("device_labels", {"bed1": "Bedroom"})
         self.assertEqual(optimiser_service.house_state(1, NOW, self.sessions)[0].room_c, 21.0)
-        pa.add(1, "priority_room", {"room": "bedroom"}, sessions=self.sessions)
+        item = pa.add(1, "priority_room", {"room": "bedroom"}, sessions=self.sessions)["adjustment"]
+        self.assertEqual(optimiser_service.house_state(1, NOW, self.sessions)[0].room_c, 21.0)  # Not approved yet.
+        pa.approve(1, item["id"], sessions=self.sessions)
         state, info = optimiser_service.house_state(1, NOW, self.sessions)
         self.assertEqual(state.room_c, 17.6)
         self.assertIn("Bedroom", info["adjustment_notes"][0])
@@ -76,7 +109,8 @@ class AdjustmentTests(unittest.TestCase):
             DeviceReading("bed1", "room_temp_c", 19.0, NOW - timedelta(hours=h), "measured") for h in range(1, 10)]
             + [DeviceReading("bed1", "room_setpoint_c", 26.0, NOW - timedelta(hours=11), "measured")])
         self.assertEqual(household_profile.build(1, None, NOW, self.sessions)["rooms"][0]["share_below_target_pct"], 100)
-        pa.add(1, "thermostats_held_open", {"source": "meross"}, sessions=self.sessions)
+        item = pa.add(1, "thermostats_held_open", {"source": "meross"}, sessions=self.sessions)["adjustment"]
+        pa.approve(1, item["id"], sessions=self.sessions)
         profile = household_profile.build(1, None, NOW, self.sessions)
         self.assertNotIn("share_below_target_pct", profile["rooms"][0])
         self.assertIn("setpoint_ignored", profile["rooms"][0])
@@ -96,10 +130,14 @@ class PlanNotesTests(unittest.TestCase):
         engine = create_engine(f"sqlite:///{temp.name}/p.db")
         Base.metadata.create_all(engine)
         sessions = sessionmaker(engine, expire_on_commit=False)
-        pa.add(1, "secondary_heat", {"heat_source": "log burner", "room": "lounge", "from": "17:00", "to": "23:00"}, sessions=sessions)
+        item = pa.add(1, "secondary_heat", {"heat_source": "log burner", "room": "lounge", "from": "17:00", "to": "23:00"},
+                      sessions=sessions)["adjustment"]
+        pa.add(1, "priority_room", {"room": "bedroom"}, sessions=sessions)
+        pa.approve(1, item["id"], sessions=sessions)
         with patch.object(optimiser_service, "plan", return_value={"available": True, "notes": [], "would_send": []}), \
                 patch("app.control.gate", return_value={"open": False, "reason": "practice"}):
             plan = automation_plan.plan_for(1, None, NOW, sessions)
-        self.assertEqual(plan["adjustments"][0]["kind"], "secondary_heat")
+        self.assertEqual([a["kind"] for a in plan["adjustments"]], ["secondary_heat"])
+        self.assertEqual([a["kind"] for a in plan["suggested_adjustments"]], ["priority_room"])
         self.assertTrue(plan["notes"][0].startswith("From your notes: A log burner in the lounge heats the home 17:00–23:00"))
         self.assertEqual(plan["control"]["battery"], "practice")

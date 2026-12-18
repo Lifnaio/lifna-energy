@@ -33,6 +33,17 @@
 .assistant-briefing summary{cursor:pointer;font-size:.84rem;font-weight:700;color:var(--teal-dark)}
 .assistant-briefing summary small{display:block;font-weight:500;color:var(--muted);font-size:.72rem}
 .assistant-briefing details p{margin:6px 0 0;font-size:.82rem;line-height:1.45;color:var(--ink)}
+.plan-suggestions{margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--teal);border-radius:14px;background:#fff}
+.plan-suggestions>b{display:block;font-size:.88rem}
+.plan-suggestions>small{display:block;color:var(--muted);font-size:.74rem;margin:2px 0 6px}
+.plan-suggestions ul{list-style:none;margin:0;padding:0}
+.plan-suggestions li{padding:8px 0;border-top:1px solid var(--line)}
+.plan-suggestions li p{margin:0 0 4px;font-size:.86rem;line-height:1.4}
+.plan-suggestions li small{display:block;color:var(--muted);font-size:.74rem;margin-bottom:6px}
+.plan-suggestion-actions{display:flex;gap:8px}
+.plan-suggestion-actions button{min-height:36px;padding:6px 14px;border-radius:var(--lifna-radius-control,10px);font-weight:700;cursor:pointer}
+.plan-suggestion-actions .primary-button{border:0;background:var(--teal);color:#fff}
+.plan-suggestion-actions .secondary-button{border:1px solid var(--line);background:#fff;color:var(--ink)}
 @media(min-width:821px){
   .assistant-launcher{bottom:28px;right:28px}
   .assistant-panel{inset:auto 28px 28px auto;width:420px;height:min(78vh,660px);border-radius:20px}

@@ -105,7 +105,7 @@ def house_state(household_id: int, now: datetime, sessions=SessionLocal) -> tupl
     last_room = max((r["observed_at"] for r in room_rows), default=None)
     room_c = round(sum(rooms) / len(rooms), 1) if rooms else None
     from . import plan_adjustments
-    adjustments = plan_adjustments.load(household_id, sessions)
+    adjustments = plan_adjustments.active(household_id, sessions)
     if adjustments:
         from .heating import _labels
         from .plugins.store import PluginStore
@@ -232,7 +232,7 @@ def thermal_model(household_id: int, settings: OptimiserSettings, daily: dict, n
         since = now - timedelta(days=14)
         rows = store.readings_between(household_id, ["room_temp_c", "outdoor_temp_c", "heat_pump_electric_power_w"], since, now)
         from . import plan_adjustments
-        adjustments = plan_adjustments.load(household_id, sessions)
+        adjustments = plan_adjustments.active(household_id, sessions)
         series = defaultdict(list)
         for r in rows:
             # Hours warmed by a log burner or other secondary heat would make the home look slower to cool.

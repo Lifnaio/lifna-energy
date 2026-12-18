@@ -1,9 +1,10 @@
 """Planner adjustments that come from what the household told the energy assistant.
 
-Chris chose for these to apply automatically: when a household note describes how the
-home really works, the assistant records a matching adjustment and the practice plan
-uses it straight away. Every adjustment is a fixed, bounded kind; the plan lists the
-active ones in its notes, and the household removes one by asking the assistant.
+When a household note describes how the home really works, the assistant *suggests* a
+matching adjustment. It takes effect only once the household approves it (Approve or
+Dismiss in the Ask panel or on the Comfort page); the assistant can never approve one.
+Every adjustment is a fixed, bounded kind; the plan lists the approved ones in its notes,
+and the household can remove one at any time.
 
 Kinds:
 * ``thermostats_held_open``: thermostats from one source (e.g. Meross) are held at a high
@@ -39,14 +40,29 @@ def _key(household_id: int) -> str:
     return f"plan_adjustments:{household_id}"
 
 
+def active(household_id: int, sessions=SessionLocal) -> list[dict]:
+    """Adjustments the household has approved: the only ones the plan and the learning use."""
+    return [a for a in load(household_id, sessions) if a.get("status") == "approved"]
+
+
+def pending(household_id: int, sessions=SessionLocal) -> list[dict]:
+    return [a for a in load(household_id, sessions) if a.get("status") != "approved"]
+
+
 def load(household_id: int, sessions=SessionLocal) -> list[dict]:
+    """Every adjustment, approved or waiting for the household."""
     with sessions() as db:
         record = db.get(SettingRecord, _key(household_id))
         try:
             value = json.loads(record.value) if record else []
         except ValueError:
             value = []
-    return [a for a in value if isinstance(a, dict) and a.get("kind") in KINDS] if isinstance(value, list) else []
+    # Adjustments saved before approval existed applied automatically; the household now approves every change,
+    # so they wait for approval like any new suggestion.
+    items = [a for a in value if isinstance(a, dict) and a.get("kind") in KINDS] if isinstance(value, list) else []
+    for a in items:
+        a.setdefault("status", "pending")
+    return items
 
 
 def _save(household_id: int, value: list[dict], sessions=SessionLocal) -> None:
@@ -88,20 +104,54 @@ def add(household_id: int, kind: str, params: dict, note: str | None = None, now
         sessions=SessionLocal) -> dict:
     cleaned = validate(kind, params)
     current = load(household_id, sessions)
-    # One of each kind per source or room: a new one replaces the old.
-    same = (lambda a: a["kind"] == kind and (
+    # One suggestion of each kind per source or room: a new one replaces an older suggestion. An approved
+    # adjustment stays in force until the household approves its replacement.
+    same = (lambda a: a.get("status") != "approved" and a["kind"] == kind and (
         (kind == "thermostats_held_open" and a["params"]["source"] == cleaned["source"])
         or (kind == "secondary_heat" and a["params"]["heat_source"].lower() == cleaned["heat_source"].lower())
         or (kind == "priority_room" and a["params"]["room"].lower() == cleaned["room"].lower())))
     current = [a for a in current if not same(a)]
+    if any(a.get("status") == "approved" and a["kind"] == kind and a["params"] == cleaned for a in current):
+        return {"saved": False, "reason": "Already approved and in use."}
     item = {"id": uuid4().hex[:8], "kind": kind, "params": cleaned, "note": _clean(note, 300) or None,
-            "created_at": (now or datetime.now(timezone.utc)).isoformat(timespec="minutes")}
+            "status": "pending", "created_at": (now or datetime.now(timezone.utc)).isoformat(timespec="minutes")}
     current = [*current, item][-MAX_ADJUSTMENTS:]
     _save(household_id, current, sessions)
-    return {"saved": True, "adjustment": item, "describe": describe(item)}
+    return {"suggested": True, "waiting_for_approval": True, "adjustment": item, "describe": describe(item)}
+
+
+def _same_target(a: dict, b: dict) -> bool:
+    if a["kind"] != b["kind"]:
+        return False
+    key = {"thermostats_held_open": "source", "secondary_heat": "heat_source", "priority_room": "room"}[a["kind"]]
+    return str(a["params"].get(key, "")).lower() == str(b["params"].get(key, "")).lower()
+
+
+def approve(household_id: int, adjustment_id: str, now: datetime | None = None, sessions=SessionLocal) -> dict:
+    """The household approves a suggestion: it replaces any approved adjustment for the same thing."""
+    current = load(household_id, sessions)
+    item = next((a for a in current if a["id"] == adjustment_id), None)
+    if item is None:
+        raise ValueError("That suggestion no longer exists.")
+    current = [a for a in current if a is item or not (a.get("status") == "approved" and _same_target(a, item))]
+    item["status"] = "approved"
+    item["approved_at"] = (now or datetime.now(timezone.utc)).isoformat(timespec="minutes")
+    _save(household_id, current, sessions)
+    return item
+
+
+def withdraw(household_id: int, adjustment_id: str, sessions=SessionLocal) -> dict:
+    """The assistant takes back one of its own suggestions that hasn't been approved."""
+    current = load(household_id, sessions)
+    item = next((a for a in current if a["id"] == adjustment_id), None)
+    if item is None or item.get("status") == "approved":
+        raise ValueError("Only a suggestion still waiting for approval can be withdrawn. The household removes approved ones.")
+    _save(household_id, [a for a in current if a is not item], sessions)
+    return {"withdrawn": adjustment_id}
 
 
 def remove(household_id: int, adjustment_id: str, sessions=SessionLocal) -> dict:
+    """The household dismisses a suggestion or removes an approved adjustment."""
     current = load(household_id, sessions)
     kept = [a for a in current if a["id"] != adjustment_id]
     if len(kept) == len(current):
@@ -155,3 +205,9 @@ def comfort_room_c(base: float | None, rooms: list[tuple[str, float]], adjustmen
     if base is None or temp < base:
         return round(temp, 1), f"Judging comfort by the {name} ({temp:.1f}°) because you said it runs cold."
     return base, None
+
+
+def view(household_id: int, sessions=SessionLocal) -> dict:
+    items = [{"id": a["id"], "kind": a["kind"], "status": a.get("status"), "text": describe(a), "note": a.get("note"),
+              "created_at": a.get("created_at")} for a in load(household_id, sessions)]
+    return {"pending": [i for i in items if i["status"] != "approved"], "approved": [i for i in items if i["status"] == "approved"]}
