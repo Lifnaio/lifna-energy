@@ -21,6 +21,13 @@
 .assistant-panel textarea{flex:1;resize:none;min-height:44px;border:1px solid #cbd5e1;border-radius:var(--lifna-radius-control,10px);padding:10px;font:inherit;color:var(--ink)}
 .assistant-panel form .primary-button{min-height:44px;border:0;border-radius:var(--lifna-radius-control,10px);padding:10px 16px;color:#fff;background:var(--teal);font-weight:750;cursor:pointer}
 .assistant-panel form .primary-button:disabled{opacity:.5;cursor:default}
+.assistant-briefing{margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--lifna-primary-soft)}
+.assistant-briefing b{display:block;font-size:.85rem;margin-bottom:4px}
+.assistant-briefing>p{margin:0 0 8px;color:var(--ink);font-size:.86rem;line-height:1.45}
+.assistant-briefing details{border-top:1px solid rgba(0,0,0,.06);padding:7px 0}
+.assistant-briefing summary{cursor:pointer;font-size:.84rem;font-weight:700;color:var(--teal-dark)}
+.assistant-briefing summary small{display:block;font-weight:500;color:var(--muted);font-size:.72rem}
+.assistant-briefing details p{margin:6px 0 0;font-size:.82rem;line-height:1.45;color:var(--ink)}
 @media(min-width:821px){
   .assistant-launcher{bottom:28px;right:28px}
   .assistant-panel{inset:auto 28px 28px auto;width:420px;height:min(78vh,660px);border-radius:20px}

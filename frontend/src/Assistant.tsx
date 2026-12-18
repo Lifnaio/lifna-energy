@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import './assistant.css'
 
 type Turn = { role: 'user' | 'assistant'; content: string }
+type Briefing = { available: boolean; date?: string; summary?: string; suggestions?: { title: string; detail: string; area: string; estimated_benefit: string }[] }
 
 const SUGGESTIONS = [
   'What have you learned about how we heat our home?',
@@ -27,6 +28,7 @@ export function Assistant() {
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [briefing, setBriefing] = useState<Briefing | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 
@@ -38,6 +40,10 @@ export function Assistant() {
   useEffect(() => { try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(turns.slice(-40))) } catch { /* private mode */ } }, [turns])
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [turns, busy, open])
   useEffect(() => { if (open) input.current?.focus() }, [open])
+  useEffect(() => {
+    if (!open || briefing) return
+    fetch('/api/v1/assistant/insights').then(r => r.ok ? r.json() : null).then(body => { if (body) setBriefing(body) }).catch(() => {})
+  }, [open, briefing])
 
   if (!available) return null
 
@@ -75,6 +81,11 @@ export function Assistant() {
       <div className="assistant-log" aria-live="polite">
         {turns.length === 0 && <div className="assistant-intro">
           <p>Ask about your costs, comfort, heating, hot water, cooling or the plan. It learns from your thermostats, cylinder, heat pump and the forecast, and remembers what you tell it about your routine. Suggestions follow Heat Geek principles: low flow temperatures, weather compensation and steady running.</p>
+          {briefing?.available && <div className="assistant-briefing">
+            <b>This morning’s briefing</b>
+            <p>{briefing.summary}</p>
+            {(briefing.suggestions ?? []).map(item => <details key={item.title}><summary>{item.title}<small>{item.estimated_benefit}</small></summary><p>{item.detail}</p></details>)}
+          </div>}
           <div className="assistant-suggestions">{SUGGESTIONS.map(s => <button key={s} onClick={() => void ask(s)}>{s}</button>)}</div>
           <small>Your question and the readings it needs are sent to Anthropic's Claude to answer.</small>
         </div>}

@@ -28,11 +28,14 @@ it('stays hidden when the server has the assistant turned off', async () => {
 it('asks a suggested question and shows the reply', async () => {
   const fetchMock = vi.fn((url: string, init?: RequestInit) => url === '/api/v1/assistant'
     ? json({ available: true })
-    : json({ reply: 'You have spent £3.21 today.', tools_used: ['get_costs'] }))
+    : url === '/api/v1/assistant/insights'
+      ? json({ available: true, summary: 'A mild day ahead.', suggestions: [{ title: 'Lower the heating curve', detail: 'Rooms held target.', area: 'heating', estimated_benefit: 'about £3 a month' }] })
+      : json({ reply: 'You have spent £3.21 today.', tools_used: ['get_costs'] }))
   vi.stubGlobal('fetch', fetchMock)
   const { host, root } = await mount()
   await act(async () => (host.querySelector('.assistant-launcher') as HTMLButtonElement).click())
   expect(host.textContent).toContain("can't change any settings")
+  expect(host.querySelector('.assistant-briefing')?.textContent).toContain('Lower the heating curve')
   await act(async () => (host.querySelector('.assistant-suggestions button') as HTMLButtonElement).click())
   const call = fetchMock.mock.calls.find(([url]) => url === '/api/v1/assistant/chat')!
   expect(JSON.parse(String(call[1]!.body))).toEqual({ messages: [{ role: 'user', content: 'What have you learned about how we heat our home?' }] })
@@ -43,6 +46,7 @@ it('asks a suggested question and shows the reply', async () => {
 it('keeps the question and shows the error when the answer fails', async () => {
   vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/v1/assistant'
     ? json({ available: true })
+    : url === '/api/v1/assistant/insights' ? json({ available: false })
     : json({ detail: 'You\u2019ve asked a lot of questions this hour.' }, 429)))
   const { host, root } = await mount()
   await act(async () => (host.querySelector('.assistant-launcher') as HTMLButtonElement).click())

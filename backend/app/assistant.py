@@ -121,6 +121,10 @@ TOOLS: list[dict] = [
     {"name": "forget_household_note", "strict": True,
      "description": "Delete a note the household asked you to forget or that is no longer true, by its number from get_household_profile.",
      "input_schema": _object({"number": {"type": "integer", "description": "The note's number."}}, ["number"])},
+    {"name": "get_daily_insights", "strict": True,
+     "description": "This morning's briefing, written overnight from all of the household's data: a summary of yesterday and "
+                    "today and up to four suggestions. Check it first for broad questions such as 'how can I save money?'.",
+     "input_schema": _object()},
     {"name": "get_settings", "strict": True,
      "description": "The household's comfort target and setback, planner and optimiser preferences, and the status of battery "
                     "control (whether live commands are allowed, switched on or paused, and recent commands). Read only.",
@@ -137,6 +141,7 @@ class AssistantConfig:
     model: str
     effort: str
     requests_per_hour: int
+    daily_insights: bool = True
 
     @property
     def available(self) -> bool:
