@@ -735,10 +735,12 @@ def today_so_far(household_id: int) -> dict:
 @app.get("/api/v1/advice")
 def advice(lifna_session: str | None = Cookie(default=None)) -> dict:
     """Comfort, today's cost, the price now and advisory suggestions for the Home page."""
+    return advice_for(require_account(lifna_session))
+
+
+def advice_for(account) -> dict:
     from .advice import build
     from .heating import summary as heating_summary_for
-
-    account = require_account(lifna_session)
 
     def attempt(load, fallback):
         # One provider failing must not hide the rest of the answer.
@@ -949,6 +951,89 @@ def control_restore(lifna_session: str | None = Cookie(default=None)) -> dict:
     if control.request_restore(account.id) is None:
         raise HTTPException(status_code=400, detail="No saved battery settings yet. They are saved before lifnaEnergy's first change.")
     return control.view(account.id)
+
+
+class AssistantTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class AssistantChat(BaseModel):
+    messages: list[AssistantTurn] = Field(min_length=1, max_length=40)
+
+
+def assistant_config():
+    from .assistant import AssistantConfig
+    return AssistantConfig(enabled=settings.assistant_enabled, api_key=settings.anthropic_api_key,
+                           model=settings.assistant_model, effort=settings.assistant_effort,
+                           requests_per_hour=settings.assistant_requests_per_hour)
+
+
+def assistant_loaders(account) -> dict:
+    """The assistant's tools: the same read-only functions behind the app's pages. Nothing here writes."""
+    from .heating import summary as heating_summary_for
+    from .heating import OctopusPricer, costs_between
+    from .integrations.octopus_platform.policy import bounds
+    from .solar import solar_between
+    from . import control
+    from .automation_plan import load_settings as load_comfort, plan_for, settings_view
+    from .optimiser_service import actual_vs_predicted, decision_history, load_settings as load_optimiser, performance
+    from .domain.optimiser.settings import to_dict
+
+    household = account.id
+
+    def costs(period: str, date: str | None = None) -> dict:
+        begin, end = bounds(period, date)
+        pricer = OctopusPricer(household)
+        snapshot = octopus_service.overview(household, period, date)
+        return {"costs": snapshot.get("costs"), "tariff": snapshot.get("tariff"),
+                "tariff_details": snapshot.get("tariff_details"),
+                "heat_pump": costs_between(household, begin, end, pricer=pricer),
+                "solar": solar_between(household, begin, end, pricer=pricer)}
+
+    def forecast() -> dict:
+        from .integrations.octopus_platform.forecast import energy_forecast as build
+        source = weather_integration_for_account(account)
+        daily = source.daily_forecast()
+        return {"weather_now": source.current(), "daily": daily, "energy": build(household, daily)}
+
+    def all_settings() -> dict:
+        optimiser, optimiser_saved = load_optimiser(household)
+        return {"comfort": settings_view(*load_comfort(household)), "optimiser": {**to_dict(optimiser), "saved": optimiser_saved},
+                "automation_mode": automation(), "battery_control": control.view(household)}
+
+    return {
+        "get_home_overview": lambda: advice_for(account),
+        "get_costs": costs,
+        "get_energy_usage": lambda period, direction, date=None: octopus_service.usage_view(household, period, date, direction),
+        "get_heating": lambda: heating_summary_for(household),
+        "get_heat_pump_performance": lambda: performance(household),
+        "get_solar_battery": lambda: solar_battery_values(household),
+        "get_plan": lambda: plan_for(household, weather_integration_for_account(account)),
+        "get_plan_history": lambda: {"decisions": decision_history(household), "actual_vs_predicted": actual_vs_predicted(household)},
+        "get_forecast": forecast,
+        "get_settings": all_settings,
+    }
+
+
+@app.get("/api/v1/assistant")
+def assistant_status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    require_account(lifna_session)
+    config = assistant_config()
+    return {"available": config.available, "model": config.model if config.available else None}
+
+
+@app.post("/api/v1/assistant/chat")
+def assistant_chat(body: AssistantChat, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Answer a question about the household's energy. Read-only: the assistant has no tools that change anything."""
+    from .assistant import AssistantUnavailable, RateLimited, answer
+    account = require_account(lifna_session)
+    try:
+        return answer([turn.model_dump() for turn in body.messages], assistant_loaders(account), assistant_config(), account.id)
+    except RateLimited as error:
+        raise HTTPException(status_code=429, detail=str(error)) from None
+    except AssistantUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
 
 
 @app.get("/api/v1/weather/location")

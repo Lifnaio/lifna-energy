@@ -87,6 +87,12 @@ Modes are **Observe**, **Simulate**, and explicitly enabled **Auto**. The safety
 
 No paid AI service is required. An optional AI explanation may describe a deterministic plan but must never issue commands.
 
+### Energy assistant (optional)
+
+Set `ASSISTANT_ENABLED=true` and `ANTHROPIC_API_KEY` to show an **Ask** button on every page. The assistant uses Claude (`ASSISTANT_MODEL`, default `claude-opus-5-5`) to answer questions about the household's costs, usage, tariff, comfort, heat pump, solar and battery and the practice plan, and suggests savings. Its heating suggestions follow Heat Geek principles (lowest workable flow temperature, weather compensation, long steady runs, avoiding short cycling); lifnaEnergy is not affiliated with Heat Geek.
+
+It is read-only by construction: its tools are the same read functions behind the app's pages, it has none that change settings or send device commands, and a test fails if one is added. Each question and the readings it needs are sent to the Anthropic API. Requests are limited per household (`ASSISTANT_REQUESTS_PER_HOUR`, default 30).
+
 ## Adding an integration
 
 Integrations are installable Python plugins built on `lifna_energy.sdk`; start with the [plugin quickstart](docs/plugins/quickstart.md) and the fictional example in `examples/plugin-example`. The operator of an instance chooses which plugins load (`ENABLED_PLUGINS`); households on a shared instance choose among them and never upload code. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [extension developer guide](docs/EXTENSIONS.md). Implement the versioned extension contract first and declare connection state, capability, freshness, quality, recovery state, permissions, and diagnostics. Add fictional fixtures and tests. Do not infer a writable capability from a sensor. Before enabling writes, document the official/community API basis, rate limits, scopes, licence/attribution, safety limits, acknowledgements, expiry and idempotency behaviour.

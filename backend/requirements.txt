@@ -7,3 +7,4 @@ cryptography>=51.0.1,<52
 psycopg[binary]>=3.2,<4
 myPyllant>=0.9.22,<0.10
 meross_iot>=0.4.10.4,<0.5
+anthropic>=2.22,<3
