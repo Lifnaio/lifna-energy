@@ -103,8 +103,21 @@ def house_state(household_id: int, now: datetime, sessions=SessionLocal) -> tupl
         info["room_influence"] = ROOM_INFLUENCE.get(str(influence[0]).upper(), "unknown")
         info["room_influence_raw"] = str(influence[0])
     last_room = max((r["observed_at"] for r in room_rows), default=None)
+    room_c = round(sum(rooms) / len(rooms), 1) if rooms else None
+    from . import plan_adjustments
+    adjustments = plan_adjustments.load(household_id, sessions)
+    if adjustments:
+        from .heating import _labels
+        from .plugins.store import PluginStore
+        all_rooms = _fresh(rows, "room_temp_c", now, FRESH_ROOM)
+        labels = _labels(PluginStore(sessions), household_id, {r.get("plugin_id", "") for r in all_rooms})
+        named = [(labels.get((r.get("plugin_id"), r.get("device_id"))) or "", float(r["value"])) for r in all_rooms
+                 if isinstance(r["value"], (int, float))]
+        room_c, note = plan_adjustments.comfort_room_c(room_c, named, adjustments)
+        if note:
+            info["adjustment_notes"] = [note]
     state = HouseState(
-        room_c=round(sum(rooms) / len(rooms), 1) if rooms else None,
+        room_c=room_c,
         room_age=(now - last_room) if last_room else None,
         battery_soc_pct=float(soc_rows[-1]["value"]) if soc_rows else None,
         battery_age=(now - soc_rows[-1]["observed_at"]) if soc_rows else None,
@@ -218,8 +231,13 @@ def thermal_model(household_id: int, settings: OptimiserSettings, daily: dict, n
         store = PluginStore(sessions)
         since = now - timedelta(days=14)
         rows = store.readings_between(household_id, ["room_temp_c", "outdoor_temp_c", "heat_pump_electric_power_w"], since, now)
+        from . import plan_adjustments
+        adjustments = plan_adjustments.load(household_id, sessions)
         series = defaultdict(list)
         for r in rows:
+            # Hours warmed by a log burner or other secondary heat would make the home look slower to cool.
+            if r["metric"] == "room_temp_c" and plan_adjustments.in_secondary_heat(r["observed_at"], adjustments):
+                continue
             series[r["metric"]].append((r["observed_at"], r["value"]))
         spells = learning.cooling_spells(series["room_temp_c"], series["outdoor_temp_c"], series["heat_pump_electric_power_w"])
     except Exception:  # noqa: BLE001
@@ -331,6 +349,7 @@ def gather(household_id: int, weather_source, now: datetime | None = None, sessi
                           taper_from_pct=settings.battery_taper_from_pct,
                           sources={"capacity": "configured", "charge_kw": "configured",
                                    "discharge_kw": "configured" if settings.battery_discharge_kw else "assumed equal to charge rate"})
+    notes.extend(info.get("adjustment_notes") or [])
     if hp.sources.get("room_influence") == "assumed":
         notes.append("Room influence isn't reported by your controller, so the plan assumes it's off (weather compensation only).")
     observed = (perf or {}).get("assessment")
