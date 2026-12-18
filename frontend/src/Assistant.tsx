@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import './assistant.css'
+import { AssistantText } from './AssistantText'
 
 type Turn = { role: 'user' | 'assistant'; content: string }
 type Briefing = { available: boolean; date?: string; summary?: string; suggestions?: { title: string; detail: string; area: string; estimated_benefit: string }[] }
@@ -83,13 +84,15 @@ export function Assistant() {
           <p>Ask about your costs, comfort, heating, hot water, cooling or the plan. It learns from your thermostats, cylinder, heat pump and the forecast, and remembers what you tell it about your routine. Suggestions follow Heat Geek principles: low flow temperatures, weather compensation and steady running.</p>
           {briefing?.available && <div className="assistant-briefing">
             <b>This morning’s briefing</b>
-            <p>{briefing.summary}</p>
-            {(briefing.suggestions ?? []).map(item => <details key={item.title}><summary>{item.title}<small>{item.estimated_benefit}</small></summary><p>{item.detail}</p></details>)}
+            <AssistantText text={briefing.summary ?? ''} />
+            {(briefing.suggestions ?? []).map(item => <details key={item.title}><summary>{item.title}<small>{item.estimated_benefit}</small></summary><AssistantText text={item.detail} /></details>)}
           </div>}
           <div className="assistant-suggestions">{SUGGESTIONS.map(s => <button key={s} onClick={() => void ask(s)}>{s}</button>)}</div>
           <small>Your question and the readings it needs are sent to Anthropic's Claude to answer.</small>
         </div>}
-        {turns.map((turn, index) => <p key={index} className={'assistant-turn ' + turn.role}>{turn.content}</p>)}
+        {turns.map((turn, index) => turn.role === 'assistant'
+          ? <div key={index} className="assistant-turn assistant"><AssistantText text={turn.content} /></div>
+          : <p key={index} className="assistant-turn user">{turn.content}</p>)}
         {busy && <p className="assistant-turn assistant pending" role="status">Looking at your readings…</p>}
         {error && <p className="assistant-error" role="alert">{error}</p>}
         <div ref={end} />
