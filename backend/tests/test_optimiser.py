@@ -224,7 +224,12 @@ class HeatingStability(unittest.TestCase):
         low = self.heat(ivs=ivs, params=preset("radiators", "low"), hp=hp, settings=settings)
         coast_high = next(c for c in high.considered if c.name.startswith("coast through peak"))
         coast_low = next(c for c in low.considered if c.name.startswith("coast through peak"))
-        self.assertLess(coast_low.min_room, coast_high.min_room)
+        peak = [i for i, iv in enumerate(ivs) if iv.import_pence == 60.0]
+
+        def first_heat(c):
+            return next((i for i in peak if c.steps[i].heat_kwh > 0.01), peak[-1] + 1)
+        # The light house needs heat again part-way through the peak; the heavy one coasts further.
+        self.assertLess(first_heat(coast_low), first_heat(coast_high))
         self.assertLess(hours_to_drop(preset("radiators", "low"), 20.0, 0.0, 0.5), 4)
 
     def test_09_closed_zones_reduce_heat_absorbed_and_flag_cycling(self):
