@@ -4,10 +4,11 @@ import './assistant.css'
 type Turn = { role: 'user' | 'assistant'; content: string }
 
 const SUGGESTIONS = [
+  'What have you learned about how we heat our home?',
   'How much have I spent today, and why?',
   'Is my heat pump running efficiently?',
   'What will the plan do tonight, and is it worth it?',
-  'How could I lower my flow temperature?',
+  'When should our hot water heat up?',
 ]
 const STORAGE_KEY = 'lifna-assistant-turns'
 
@@ -65,7 +66,7 @@ export function Assistant() {
     {!open && <button className="assistant-launcher" onClick={() => setOpen(true)} aria-label="Ask the energy assistant"><span aria-hidden="true">✦</span> Ask</button>}
     {open && <section className="assistant-panel" role="dialog" aria-label="Energy assistant">
       <header>
-        <div><b>Energy assistant</b><small>Explains your energy and suggests savings. It can't change any settings.</small></div>
+        <div><b>Energy assistant</b><small>Learns how your home is used and suggests savings. It can't change any settings.</small></div>
         <div className="assistant-actions">
           {turns.length > 0 && <button className="text-button" onClick={() => { setTurns([]); setError('') }}>New chat</button>}
           <button className="assistant-close" onClick={() => setOpen(false)} aria-label="Close the assistant">×</button>
@@ -73,7 +74,7 @@ export function Assistant() {
       </header>
       <div className="assistant-log" aria-live="polite">
         {turns.length === 0 && <div className="assistant-intro">
-          <p>Ask about your costs, usage, comfort, heat pump or the plan. Suggestions follow Heat Geek principles: low flow temperatures, weather compensation and steady running.</p>
+          <p>Ask about your costs, comfort, heating, hot water, cooling or the plan. It learns from your thermostats, cylinder, heat pump and the forecast, and remembers what you tell it about your routine. Suggestions follow Heat Geek principles: low flow temperatures, weather compensation and steady running.</p>
           <div className="assistant-suggestions">{SUGGESTIONS.map(s => <button key={s} onClick={() => void ask(s)}>{s}</button>)}</div>
           <small>Your question and the readings it needs are sent to Anthropic's Claude to answer.</small>
         </div>}

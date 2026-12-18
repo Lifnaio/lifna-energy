@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from app import assistant
-from app.assistant import AssistantConfig, AssistantUnavailable, RateLimited, TOOL_NAMES, TOOLS, answer, run_tool
+from app.assistant import AssistantConfig, AssistantUnavailable, NOTE_TOOLS, RateLimited, TOOL_NAMES, TOOLS, answer, run_tool
 
 NOW = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
 CONFIG = AssistantConfig(enabled=True, api_key="test-key", model="claude-opus-5-5", effort="medium", requests_per_hour=100)
@@ -114,9 +114,8 @@ class AnswerTests(unittest.TestCase):
 class ReadOnlyTests(unittest.TestCase):
     """The assistant must never be able to change anything."""
 
-    def test_tools_are_all_reads(self):
-        for name in TOOL_NAMES:
-            self.assertTrue(name.startswith("get_"), name)
+    def test_tools_are_reads_apart_from_household_notes(self):
+        self.assertEqual({name for name in TOOL_NAMES if not name.startswith("get_")}, set(NOTE_TOOLS))
 
     def test_unknown_tool_is_refused(self):
         content, is_error = run_tool("set_battery_control", {"enabled": True}, {"set_battery_control": lambda **_: "done"})
@@ -129,6 +128,9 @@ class ReadOnlyTests(unittest.TestCase):
         source = inspect.getsource(main.assistant_loaders)
         for writer in ("set_enabled", "set_paused", "request_restore", "save_settings", "queue", "send_command"):
             self.assertNotIn(writer, source)
+        # The only writes are the household notes.
+        self.assertIn("household_profile.add_note", source)
+        self.assertIn("household_profile.remove_note", source)
 
     def test_prompt_states_the_limits(self):
         self.assertIn("You cannot change anything", assistant.SYSTEM_PROMPT)

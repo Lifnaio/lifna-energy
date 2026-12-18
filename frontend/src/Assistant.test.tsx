@@ -35,7 +35,7 @@ it('asks a suggested question and shows the reply', async () => {
   expect(host.textContent).toContain("can't change any settings")
   await act(async () => (host.querySelector('.assistant-suggestions button') as HTMLButtonElement).click())
   const call = fetchMock.mock.calls.find(([url]) => url === '/api/v1/assistant/chat')!
-  expect(JSON.parse(String(call[1]!.body))).toEqual({ messages: [{ role: 'user', content: 'How much have I spent today, and why?' }] })
+  expect(JSON.parse(String(call[1]!.body))).toEqual({ messages: [{ role: 'user', content: 'What have you learned about how we heat our home?' }] })
   expect(host.querySelector('.assistant-turn.assistant')?.textContent).toBe('You have spent £3.21 today.')
   await act(async () => root.unmount())
 })
@@ -48,7 +48,7 @@ it('keeps the question and shows the error when the answer fails', async () => {
   await act(async () => (host.querySelector('.assistant-launcher') as HTMLButtonElement).click())
   await act(async () => (host.querySelector('.assistant-suggestions button') as HTMLButtonElement).click())
   expect(host.querySelector('[role=alert]')?.textContent).toContain('a lot of questions')
-  expect((host.querySelector('textarea') as HTMLTextAreaElement).value).toBe('How much have I spent today, and why?')
+  expect((host.querySelector('textarea') as HTMLTextAreaElement).value).toBe('What have you learned about how we heat our home?')
   expect(host.querySelectorAll('.assistant-turn').length).toBe(0)
   await act(async () => root.unmount())
 })

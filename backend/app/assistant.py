@@ -36,18 +36,24 @@ How to work:
 - Net cost is import charges plus standing charges minus export income. Keep estimates labelled as estimates.
 - Keep answers short and conversational: a direct answer first, then the one or two figures that support it. Use a short list only when comparing options.
 
+Learning the household's needs:
+- Before suggesting heating, hot water or cooling changes, call get_household_profile. It holds what has been learned from the thermostats, room sensors, cylinder and heat pump, the building model, and the household's own notes. Combine it with get_forecast for the days ahead and get_costs for prices.
+- Base suggestions on the patterns it shows: when each room is used and kept warm, which rooms run cold or overheat, when hot water is actually used and how much, how fast the home cools, and when cooling has been needed. Say how confident the learning is (days of data, confidence) and when a pattern is too thin to rely on.
+- When the household tells you something lasting about how they live (who is home when, bedtimes, showers or baths, unused rooms, someone who feels the cold or heat), save it with save_household_note, and say you've noted it. Remove notes they ask you to forget. Never save anything else, such as health details beyond what's needed (say "feels the cold", not a condition), names, or contact details.
+
 Heating and automation suggestions follow the Heat Geek approach to running a heat pump efficiently:
 - Lowest flow temperature that keeps the home comfortable: every degree lower raises efficiency (COP). Look at flow temperatures, the heating curve and the maximum flow setting in the tools.
 - Weather compensation does the work: the heating curve should set the flow temperature from the outdoor temperature. Tune it in small steps (one notch, then wait a few days): lower it while rooms stay at target, raise it only if rooms fall short in cold weather. Room influence, if used, should be gentle.
 - Low and slow, steady running: long continuous runs beat on/off timers. Avoid deep night setbacks and big morning recoveries, especially with underfloor heating or a heavy, high thermal mass home; a small setback (about 1 degree) at most, and pre-heating in cheap-rate hours only where the plan shows it saves money.
 - Short cycling (many starts per hour, runs under about 10 to 15 minutes) wastes energy and wears the compressor. Common causes: flow temperature or curve too high for the load, too many zones or closed valves and TRVs reducing the heat the system can emit, or an oversized heat pump. Suggest opening zones and TRVs fully in rooms that should be warm, and letting the heat pump run continuously, before anything else.
-- Hot water: heat it in the cheapest hours at the lowest temperature that meets the household's needs (often around 45 to 50 degrees), leaving the weekly legionella cycle in place.
+- Hot water: size the reheat to the learned daily use and time it in the cheapest hours before the busiest use times, at the lowest temperature that meets the household's needs (often around 45 to 50 degrees), leaving the weekly legionella cycle in place.
+- Cooling, where the heat pump can cool: keep the cooling target a few degrees below the hottest rooms' learned peaks rather than chasing low temperatures, pre-cool in cheap or solar hours before the warmest part of the day, keep flow temperatures above the dew point (underfloor cooling usually no lower than about 18 degrees) to avoid condensation, and suggest shading and night ventilation first.
 - Time the battery, hot water and EV charging to the cheapest tariff windows, and avoid using the grid in peak windows.
 - Explain each suggestion with the household's own figures (temperatures, flow temperature, starts per hour, COP, prices) and the likely effect, and say when the data is too thin to be sure. lifnaEnergy is not affiliated with or endorsed by Heat Geek; don't claim it is.
 - To help with automation: explain what the plan will do and why, compare it with the tariff and the weather, and suggest settings the household could change in the Comfort page or Settings, with the values you would try.
 
 What you must not do:
-- You cannot change anything. You have no tools that change settings, control the battery, the heat pump, hot water, the EV charger or any device, and you must not claim to have done so or offer to.
+- You cannot change anything except your own household notes. You have no tools that change settings, control the battery, the heat pump, hot water, the EV charger or any device, and you must not claim to have done so or offer to.
 - When a suggestion needs a change, tell the household where to make it themselves (for example, the Comfort page or Settings), and remind them that lifnaEnergy's plan runs in practice mode unless they have turned live battery control on.
 - Never advise switching off a heat pump's power, overriding frost protection, legionella cycles, anti-cycling or other manufacturer safety limits, or overriding an Octopus EV ready-by time.
 - If asked about something unrelated to the home's energy, say briefly that you can only help with the home's energy."""
@@ -61,7 +67,8 @@ PERIOD = {"type": "string", "enum": ["today", "week", "month", "year"],
           "description": "The period to cover, ending at the given date (or now)."}
 DATE = {"type": "string", "description": "A day in the period, as YYYY-MM-DD. Leave out for the current period."}
 
-# Read-only tools. Every name here must have a loader in the context and nothing else.
+# Every name here must have a loader in the context. All are reads except the two household-note tools,
+# which only store what the household told the assistant; none change settings or devices.
 TOOLS: list[dict] = [
     {"name": "get_home_overview", "strict": True,
      "description": "Today at a glance: room comfort against the target, today's cost so far, the electricity price now with "
@@ -98,12 +105,29 @@ TOOLS: list[dict] = [
     {"name": "get_forecast", "strict": True,
      "description": "The weather now and over the coming days, and the week-ahead estimate of heat pump running cost and sunny days.",
      "input_schema": _object()},
+    {"name": "get_household_profile", "strict": True,
+     "description": "What lifnaEnergy has learned about this home's needs over the last two weeks: each room's temperatures "
+                    "through the day and its learned thermostat schedule (Vaillant zones, Meross thermostats), how often rooms "
+                    "run below target or above the cooling target, the building's heat loss and how fast it cools, hot water "
+                    "use (daily energy, times of use, reheat times, cylinder temperatures), cooling use, and the notes the "
+                    "household has asked you to remember. Use this before suggesting heating, hot water or cooling changes.",
+     "input_schema": _object()},
+    {"name": "save_household_note", "strict": True,
+     "description": "Remember a lasting fact the household has told you about how they use the home, so later answers take it "
+                    "into account. For example: who is home when, bedtimes, rooms that are rarely used, showers or baths per "
+                    "day, someone who feels the cold, working from home days. Save only what they said, in one short sentence. "
+                    "This only stores a note; it changes no settings or devices.",
+     "input_schema": _object({"note": {"type": "string", "description": "One short sentence, in the household's terms."}}, ["note"])},
+    {"name": "forget_household_note", "strict": True,
+     "description": "Delete a note the household asked you to forget or that is no longer true, by its number from get_household_profile.",
+     "input_schema": _object({"number": {"type": "integer", "description": "The note's number."}}, ["number"])},
     {"name": "get_settings", "strict": True,
      "description": "The household's comfort target and setback, planner and optimiser preferences, and the status of battery "
                     "control (whether live commands are allowed, switched on or paused, and recent commands). Read only.",
      "input_schema": _object()},
 ]
 TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
+NOTE_TOOLS = frozenset({"save_household_note", "forget_household_note"})
 
 
 @dataclass(frozen=True)

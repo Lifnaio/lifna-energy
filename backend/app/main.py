@@ -970,7 +970,8 @@ def assistant_config():
 
 
 def assistant_loaders(account) -> dict:
-    """The assistant's tools: the same read-only functions behind the app's pages. Nothing here writes."""
+    """The assistant's tools: the same read functions behind the app's pages, plus its own household notes.
+    Nothing here changes a setting or sends a device command."""
     from .heating import summary as heating_summary_for
     from .heating import OctopusPricer, costs_between
     from .integrations.octopus_platform.policy import bounds
@@ -979,6 +980,7 @@ def assistant_loaders(account) -> dict:
     from .automation_plan import load_settings as load_comfort, plan_for, settings_view
     from .optimiser_service import actual_vs_predicted, decision_history, load_settings as load_optimiser, performance
     from .domain.optimiser.settings import to_dict
+    from . import household_profile
 
     household = account.id
 
@@ -1013,6 +1015,9 @@ def assistant_loaders(account) -> dict:
         "get_plan_history": lambda: {"decisions": decision_history(household), "actual_vs_predicted": actual_vs_predicted(household)},
         "get_forecast": forecast,
         "get_settings": all_settings,
+        "get_household_profile": lambda: household_profile.build(household, weather_integration_for_account(account)),
+        "save_household_note": lambda note: household_profile.add_note(household, note),
+        "forget_household_note": lambda number: household_profile.remove_note(household, number),
     }
 
 
