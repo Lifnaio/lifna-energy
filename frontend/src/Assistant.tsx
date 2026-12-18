@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import './assistant.css'
 import { AssistantText } from './AssistantText'
+import { PlanSuggestions } from './PlanSuggestions'
 
 type Turn = { role: 'user' | 'assistant'; content: string }
 type Briefing = { available: boolean; date?: string; summary?: string; suggestions?: { title: string; detail: string; area: string; estimated_benefit: string }[] }
@@ -80,6 +81,7 @@ export function Assistant() {
         </div>
       </header>
       <div className="assistant-log" aria-live="polite">
+        <PlanSuggestions refresh={turns.length} />
         {turns.length === 0 && <div className="assistant-intro">
           <p>Ask about your costs, comfort, heating, hot water, cooling or the plan. It learns from your thermostats, cylinder, heat pump and the forecast, and remembers what you tell it about your routine. Suggestions follow Heat Geek principles: low flow temperatures, weather compensation and steady running.</p>
           {briefing?.available && <div className="assistant-briefing">

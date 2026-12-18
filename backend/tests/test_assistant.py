@@ -126,7 +126,8 @@ class ReadOnlyTests(unittest.TestCase):
         loaders = main.assistant_loaders(SimpleNamespace(id=1))
         self.assertEqual(set(loaders), set(TOOL_NAMES))
         source = inspect.getsource(main.assistant_loaders)
-        for writer in ("set_enabled", "set_paused", "request_restore", "save_settings", "queue", "send_command"):
+        for writer in ("set_enabled", "set_paused", "request_restore", "save_settings", "queue", "send_command",
+                       "plan_adjustments.approve", "plan_adjustments.remove"):
             self.assertNotIn(writer, source)
         # The only writes are the household notes and plan adjustments.
         self.assertIn("plan_adjustments.add", source)
@@ -154,6 +155,8 @@ class RouteTests(unittest.TestCase):
         client = TestClient(app)
         self.assertEqual(client.post("/api/v1/assistant/chat", json={"messages": [{"role": "user", "content": "Hi"}]}).status_code, 401)
         self.assertEqual(client.get("/api/v1/assistant").status_code, 401)
+        self.assertEqual(client.post("/api/v1/plan/adjustments/abc/approve").status_code, 401)
+        self.assertEqual(client.get("/api/v1/plan/adjustments").status_code, 401)
 
 
 if __name__ == "__main__":

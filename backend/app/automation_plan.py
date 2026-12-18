@@ -259,7 +259,7 @@ def gather(household_id: int, weather_source, now: datetime | None = None, sessi
     hot_water = _latest(household_id, "dhw_temp_c", now, timedelta(days=1), store)
     room_c = round(sum(rooms) / len(rooms), 1) if rooms else None
     from . import plan_adjustments
-    adjustments = plan_adjustments.load(household_id, sessions)
+    adjustments = plan_adjustments.active(household_id, sessions)
     if adjustments:
         from .heating import _labels
         fresh = [r for r in store.latest_for_household(household_id) if r["metric"] == "room_temp_c"
@@ -295,7 +295,9 @@ def plan_for(household_id: int, weather_source, now: datetime | None = None, ses
     if not plan.get("available"):
         return plan
     from . import plan_adjustments
-    adjustments = plan_adjustments.load(household_id, sessions)
+    adjustments = plan_adjustments.active(household_id, sessions)
+    plan["suggested_adjustments"] = [{"id": a["id"], "kind": a["kind"], "text": plan_adjustments.describe(a)}
+                                     for a in plan_adjustments.pending(household_id, sessions)]
     plan["adjustments"] = [{"id": a["id"], "kind": a["kind"], "text": plan_adjustments.describe(a)} for a in adjustments]
     if adjustments:
         plan.setdefault("notes", []).extend(f"From your notes: {item['text']}" for item in plan["adjustments"])

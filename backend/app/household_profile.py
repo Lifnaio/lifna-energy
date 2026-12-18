@@ -232,7 +232,7 @@ def build(household_id: int, weather_source, now: datetime | None = None, sessio
             series[(r["plugin_id"], r["device_id"], r["metric"])].append((r["observed_at"], float(r["value"])))
 
     from . import plan_adjustments
-    adjustments = plan_adjustments.load(household_id, sessions)
+    adjustments = plan_adjustments.active(household_id, sessions)
     rooms = []
     for plugin_id, device_id in sorted({(p, d) for p, d, m in series if m == "room_temp_c"}):
         # Thermostats held open (for example at 26°) are valves, not comfort targets.
@@ -281,6 +281,6 @@ def build(household_id: int, weather_source, now: datetime | None = None, sessio
         "hot_water": hot_water_summary(dhw, dhw_energy, DAYS, comfort.hot_water_kwh),
         "cooling": cooling_summary(cooling_energy, outdoor_30, rooms, comfort_view, COOLING_DAYS),
         "household_notes": [{"number": i + 1, **n} for i, n in enumerate(notes(household_id, sessions))],
-        "plan_adjustments": [{"id": a["id"], "kind": a["kind"], "params": a["params"], "text": plan_adjustments.describe(a)}
-                             for a in adjustments],
+        "plan_adjustments": [{"id": a["id"], "kind": a["kind"], "params": a["params"], "status": a.get("status"),
+                              "text": plan_adjustments.describe(a)} for a in plan_adjustments.load(household_id, sessions)],
     }

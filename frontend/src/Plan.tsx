@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { PlanSuggestions } from './PlanSuggestions'
 import { readData } from './routing'
 import { AdvancedSettings, HeatPumpPerformance, PlanDecisions, PlanSummary, type V2Plan } from './OptimiserPanels'
 import './plan.css'
@@ -341,5 +342,5 @@ export function BatteryControl({ onChanged }: { onChanged?: () => void }) {
 export function ComfortPlanner() {
   const [refresh, setRefresh] = useState(0)
   const bump = () => setRefresh(value => value + 1)
-  return <><ComfortTargets onSaved={bump} /><PracticePlan refresh={refresh} /><AdvancedSettings onSaved={bump} /><HeatPumpPerformance /><BatteryControl onChanged={bump} /></>
+  return <><ComfortTargets onSaved={bump} /><PlanSuggestions refresh={refresh} showApproved onChanged={bump} /><PracticePlan refresh={refresh} /><AdvancedSettings onSaved={bump} /><HeatPumpPerformance /><BatteryControl onChanged={bump} /></>
 }
