@@ -52,6 +52,8 @@ async def lifespan(_app: FastAPI):
             tasks.append(asyncio.create_task(push_loop(stop)))
         from types import SimpleNamespace
         from .automation_plan import planner_loop
+        from .assistant_insights import insights_loop
+        tasks.append(asyncio.create_task(insights_loop(stop, assistant_briefing_data, assistant_config)))
         tasks.append(asyncio.create_task(planner_loop(
             stop, lambda household_id: weather_integration_for_account(SimpleNamespace(id=household_id)))))
     yield
@@ -735,10 +737,12 @@ def today_so_far(household_id: int) -> dict:
 @app.get("/api/v1/advice")
 def advice(lifna_session: str | None = Cookie(default=None)) -> dict:
     """Comfort, today's cost, the price now and advisory suggestions for the Home page."""
+    return advice_for(require_account(lifna_session))
+
+
+def advice_for(account) -> dict:
     from .advice import build
     from .heating import summary as heating_summary_for
-
-    account = require_account(lifna_session)
 
     def attempt(load, fallback):
         # One provider failing must not hide the rest of the answer.
@@ -949,6 +953,127 @@ def control_restore(lifna_session: str | None = Cookie(default=None)) -> dict:
     if control.request_restore(account.id) is None:
         raise HTTPException(status_code=400, detail="No saved battery settings yet. They are saved before lifnaEnergy's first change.")
     return control.view(account.id)
+
+
+class AssistantTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class AssistantChat(BaseModel):
+    messages: list[AssistantTurn] = Field(min_length=1, max_length=40)
+
+
+def assistant_config():
+    from .assistant import AssistantConfig
+    return AssistantConfig(enabled=settings.assistant_enabled, api_key=settings.anthropic_api_key,
+                           model=settings.assistant_model, effort=settings.assistant_effort,
+                           requests_per_hour=settings.assistant_requests_per_hour,
+                           daily_insights=settings.assistant_daily_insights)
+
+
+def assistant_loaders(account) -> dict:
+    """The assistant's tools: the same read functions behind the app's pages, plus its own household notes.
+    Nothing here changes a setting or sends a device command."""
+    from .heating import summary as heating_summary_for
+    from .heating import OctopusPricer, costs_between
+    from .integrations.octopus_platform.policy import bounds
+    from .solar import solar_between
+    from . import control
+    from .automation_plan import load_settings as load_comfort, plan_for, settings_view
+    from .optimiser_service import actual_vs_predicted, decision_history, load_settings as load_optimiser, performance
+    from .domain.optimiser.settings import to_dict
+    from . import assistant_insights, household_profile
+
+    household = account.id
+
+    def costs(period: str, date: str | None = None) -> dict:
+        begin, end = bounds(period, date)
+        pricer = OctopusPricer(household)
+        snapshot = octopus_service.overview(household, period, date)
+        return {"costs": snapshot.get("costs"), "tariff": snapshot.get("tariff"),
+                "tariff_details": snapshot.get("tariff_details"),
+                "heat_pump": costs_between(household, begin, end, pricer=pricer),
+                "solar": solar_between(household, begin, end, pricer=pricer)}
+
+    def forecast() -> dict:
+        from .integrations.octopus_platform.forecast import energy_forecast as build
+        source = weather_integration_for_account(account)
+        daily = source.daily_forecast()
+        return {"weather_now": source.current(), "daily": daily, "energy": build(household, daily)}
+
+    def all_settings() -> dict:
+        optimiser, optimiser_saved = load_optimiser(household)
+        return {"comfort": settings_view(*load_comfort(household)), "optimiser": {**to_dict(optimiser), "saved": optimiser_saved},
+                "automation_mode": automation(), "battery_control": control.view(household)}
+
+    return {
+        "get_home_overview": lambda: advice_for(account),
+        "get_costs": costs,
+        "get_energy_usage": lambda period, direction, date=None: octopus_service.usage_view(household, period, date, direction),
+        "get_heating": lambda: heating_summary_for(household),
+        "get_heat_pump_performance": lambda: performance(household),
+        "get_solar_battery": lambda: solar_battery_values(household),
+        "get_plan": lambda: plan_for(household, weather_integration_for_account(account)),
+        "get_plan_history": lambda: {"decisions": decision_history(household), "actual_vs_predicted": actual_vs_predicted(household)},
+        "get_forecast": forecast,
+        "get_settings": all_settings,
+        "get_daily_insights": lambda: assistant_insights.latest(household) or {"available": False, "message": "No briefing yet; one is written each morning."},
+        "get_household_profile": lambda: household_profile.build(household, weather_integration_for_account(account)),
+        "save_household_note": lambda note: household_profile.add_note(household, note),
+        "forget_household_note": lambda number: household_profile.remove_note(household, number),
+    }
+
+
+def assistant_briefing_data(household_id: int) -> dict | None:
+    """Everything the overnight briefing needs, from the assistant's read-only tools. None when nothing is connected."""
+    from types import SimpleNamespace
+    loaders = assistant_loaders(SimpleNamespace(id=household_id))
+    context = {}
+    for name in ("get_home_overview", "get_heating", "get_heat_pump_performance", "get_household_profile", "get_solar_battery",
+                 "get_plan", "get_plan_history", "get_forecast", "get_settings"):
+        try:
+            context[name.removeprefix("get_")] = loaders[name]()
+        except Exception:  # noqa: BLE001 - leave out what failed
+            logging.getLogger(__name__).exception("briefing data %s failed", name)
+    for period in ("today", "week"):
+        try:
+            context[f"costs_{period}"] = loaders["get_costs"](period)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("briefing costs failed")
+    connected = (context.get("heating") or {}).get("connected") or (context.get("solar_battery") or {}).get("connected") \
+        or ((context.get("costs_week") or {}).get("costs") or {}).get("available")
+    return context if connected else None
+
+
+@app.get("/api/v1/assistant/insights")
+def assistant_insights_view(lifna_session: str | None = Cookie(default=None)) -> dict:
+    from .assistant_insights import latest
+    account = require_account(lifna_session)
+    if not assistant_config().available:
+        return {"available": False}
+    found = latest(account.id)
+    return {"available": bool(found), **(found or {})}
+
+
+@app.get("/api/v1/assistant")
+def assistant_status(lifna_session: str | None = Cookie(default=None)) -> dict:
+    require_account(lifna_session)
+    config = assistant_config()
+    return {"available": config.available, "model": config.model if config.available else None}
+
+
+@app.post("/api/v1/assistant/chat")
+def assistant_chat(body: AssistantChat, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Answer a question about the household's energy. Read-only: the assistant has no tools that change anything."""
+    from .assistant import AssistantUnavailable, RateLimited, answer
+    account = require_account(lifna_session)
+    try:
+        return answer([turn.model_dump() for turn in body.messages], assistant_loaders(account), assistant_config(), account.id)
+    except RateLimited as error:
+        raise HTTPException(status_code=429, detail=str(error)) from None
+    except AssistantUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
 
 
 @app.get("/api/v1/weather/location")

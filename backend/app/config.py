@@ -47,6 +47,16 @@ class Settings(BaseSettings):
     # administrators automatically from the user headers that the Supervisor's
     # ingress proxy adds. Never enable this anywhere else.
     home_assistant_auth: bool = False
+    # Optional energy assistant (read-only). Off unless enabled and given an
+    # Anthropic API key; questions and the household data its tools read are
+    # sent to the Anthropic API.
+    assistant_enabled: bool = False
+    anthropic_api_key: str | None = None
+    assistant_model: str = "claude-sonnet-5-5"  # claude-opus-5-5 also works
+    assistant_effort: str = "medium"
+    assistant_requests_per_hour: int = 30
+    # Write each household's morning suggestions overnight with the Message Batches API (half price).
+    assistant_daily_insights: bool = True
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

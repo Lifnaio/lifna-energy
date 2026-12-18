@@ -22,6 +22,7 @@ import { HeatPumpPanel } from './Heating'
 import { ComfortSummary } from './ComfortSummary'
 import { ComfortPlanner } from './Plan'
 import { Disclosure } from './Disclosure'
+import { Assistant } from './Assistant'
 import './modern.css'
 
 type Tab = 'Home' | 'Costs' | 'Heating'
@@ -132,7 +133,7 @@ function App() {
  if(setup==='required'||route.pathname==='/settings/setup')return <FirstRun editing={route.pathname==='/settings/setup'} onComplete={(paired)=>{setSetup('complete');setAttempt(value=>value+1);if(paired||route.pathname==='/settings/setup')navigate('/settings')}}/>
  return <div className="app-shell workspace-shell"><header className="app-header"><div className="brand-lockup"><img src="ui/brand/lifnaEnergy-logo.svg?v=lifna-ui" alt="lifnaEnergy"/><p>A comfortable home. Smarter energy.</p></div><TopNav page={page}/></header>
  <ImportBanner/>
- {page==='Not Found'?<main><Card><h2>Page not found</h2><p>This address does not match a lifnaEnergy page.</p><RouteLink href="/home">Go to Home</RouteLink></Card></main>:page==='Admin'?<AdminScreen/>:error?<main><Card><h2>Unable to load readings</h2><p role="alert">{error}</p><button onClick={()=>setAttempt(value=>value+1)}>Retry</button></Card></main>:!data?<div className="app-state" role="status">Fetching current readings…</div>:page==='Home'?<HomeScreen data={data} live={live}/>:page==='Usage'?<UsageScreen/>:page==='Costs'?<OctopusCosts/>:page==='EV Charging'?<EvCharging/>:<HeatingScreen data={data}/>}</div>
+ {page==='Not Found'?<main><Card><h2>Page not found</h2><p>This address does not match a lifnaEnergy page.</p><RouteLink href="/home">Go to Home</RouteLink></Card></main>:page==='Admin'?<AdminScreen/>:error?<main><Card><h2>Unable to load readings</h2><p role="alert">{error}</p><button onClick={()=>setAttempt(value=>value+1)}>Retry</button></Card></main>:!data?<div className="app-state" role="status">Fetching current readings…</div>:page==='Home'?<HomeScreen data={data} live={live}/>:page==='Usage'?<UsageScreen/>:page==='Costs'?<OctopusCosts/>:page==='EV Charging'?<EvCharging/>:<HeatingScreen data={data}/>}<Assistant/></div>
 }
 
 installFetchBase()

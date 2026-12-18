@@ -87,6 +87,16 @@ Modes are **Observe**, **Simulate**, and explicitly enabled **Auto**. The safety
 
 No paid AI service is required. An optional AI explanation may describe a deterministic plan but must never issue commands.
 
+### Energy assistant (optional)
+
+Set `ASSISTANT_ENABLED=true` and `ANTHROPIC_API_KEY` to show an **Ask** button on every page. The assistant uses Claude (`ASSISTANT_MODEL`, default `claude-sonnet-5-5`; set `claude-opus-5-5` for deeper answers at about twice the cost) to answer questions about the household's costs, usage, tariff, comfort, heat pump, solar and battery and the practice plan, and suggests savings. Its heating suggestions follow Heat Geek principles (lowest workable flow temperature, weather compensation, long steady runs, avoiding short cycling); lifnaEnergy is not affiliated with Heat Geek.
+
+It learns the household's needs from its own data: each room's temperatures and learned thermostat schedule (Vaillant zones and Meross thermostats), how often rooms run cold or overheat, the calibrated building model (heat loss and cooling rate), hot water use from the cylinder temperature and the heat pump's hot water energy (daily energy, times of use, reheat times), and cooling use. It combines that with the weather forecast and tariff, and remembers lasting facts the household tells it (such as when the home is empty), which are stored per household and can be removed by asking.
+
+Apart from those notes it is read-only by construction: its tools are the same read functions behind the app's pages, it has none that change settings or send device commands, and a test fails if one is added. Each question and the readings it needs are sent to the Anthropic API. Requests are limited per household (`ASSISTANT_REQUESTS_PER_HOUR`, default 30).
+
+To keep costs down, each household's **morning briefing** (a summary and up to four suggestions) is written overnight with the Message Batches API at half price: one batch after 04:30 UK time with a request per household, carrying its figures so no tools are needed. The shared prompt is cached across the batch. The briefing shows at the top of the Ask panel and the chat reads it before making a live lookup. Turn it off with `ASSISTANT_DAILY_INSIGHTS=false`. It runs with the web process's background workers.
+
 ## Adding an integration
 
 Integrations are installable Python plugins built on `lifna_energy.sdk`; start with the [plugin quickstart](docs/plugins/quickstart.md) and the fictional example in `examples/plugin-example`. The operator of an instance chooses which plugins load (`ENABLED_PLUGINS`); households on a shared instance choose among them and never upload code. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [extension developer guide](docs/EXTENSIONS.md). Implement the versioned extension contract first and declare connection state, capability, freshness, quality, recovery state, permissions, and diagnostics. Add fictional fixtures and tests. Do not infer a writable capability from a sensor. Before enabling writes, document the official/community API basis, rate limits, scopes, licence/attribution, safety limits, acknowledgements, expiry and idempotency behaviour.

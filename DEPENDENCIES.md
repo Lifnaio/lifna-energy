@@ -12,6 +12,7 @@ This project is Apache-2.0. The direct runtime/build dependencies selected for t
 | psycopg 3 | PostgreSQL driver (used unmodified as a library) | LGPL-3.0-only |
 | myPyllant | Vaillant plugin: unofficial myVAILLANT client (pulls in aiohttp, Apache-2.0 AND MIT) | MIT |
 | meross_iot | Meross plugin: unofficial Meross cloud client (pulls in paho-mqtt, EPL-2.0 OR EDL-1.0, used under EDL-1.0; pycryptodomex, BSD-2-Clause and public domain) | MIT |
+| anthropic | Optional energy assistant: official Anthropic Python SDK | Apache-2.0 |
 | React / React DOM | interface | MIT |
 | Vite and React plugin | frontend build | MIT |
 | TypeScript | type checking | Apache-2.0 |
