@@ -231,12 +231,19 @@ def build(household_id: int, weather_source, now: datetime | None = None, sessio
         if isinstance(r["value"], (int, float)):
             series[(r["plugin_id"], r["device_id"], r["metric"])].append((r["observed_at"], float(r["value"])))
 
+    from . import plan_adjustments
+    adjustments = plan_adjustments.load(household_id, sessions)
     rooms = []
     for plugin_id, device_id in sorted({(p, d) for p, d, m in series if m == "room_temp_c"}):
-        rooms.append(room_summary(labels.get((plugin_id, device_id)) or "Room", plugin_id.rsplit(".", 1)[-1],
-                                  series[(plugin_id, device_id, "room_temp_c")],
-                                  series.get((plugin_id, device_id, "room_setpoint_c"), []),
-                                  comfort.cooling_target_c if comfort.cooling_enabled else None))
+        # Thermostats held open (for example at 26°) are valves, not comfort targets.
+        held = plan_adjustments.held_open(plugin_id, adjustments)
+        room = room_summary(labels.get((plugin_id, device_id)) or "Room", plugin_id.rsplit(".", 1)[-1],
+                            series[(plugin_id, device_id, "room_temp_c")],
+                            [] if held else series.get((plugin_id, device_id, "room_setpoint_c"), []),
+                            comfort.cooling_target_c if comfort.cooling_enabled else None)
+        if held:
+            room["setpoint_ignored"] = "Held open as a valve, per your notes."
+        rooms.append(room)
 
     dhw = [point for (p, d, m), points in series.items() if m == "dhw_temp_c" for point in points]
     energy = store.readings_between(household_id, ["heat_pump_electric_kwh", "heat_pump_heat_kwh"],
@@ -274,4 +281,6 @@ def build(household_id: int, weather_source, now: datetime | None = None, sessio
         "hot_water": hot_water_summary(dhw, dhw_energy, DAYS, comfort.hot_water_kwh),
         "cooling": cooling_summary(cooling_energy, outdoor_30, rooms, comfort_view, COOLING_DAYS),
         "household_notes": [{"number": i + 1, **n} for i, n in enumerate(notes(household_id, sessions))],
+        "plan_adjustments": [{"id": a["id"], "kind": a["kind"], "params": a["params"], "text": plan_adjustments.describe(a)}
+                             for a in adjustments],
     }

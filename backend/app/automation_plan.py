@@ -257,8 +257,20 @@ def gather(household_id: int, weather_source, now: datetime | None = None, sessi
     rooms = _latest(household_id, "room_temp_c", now, FRESH_ROOM, store)
     soc = _latest(household_id, "battery_soc_pct", now, FRESH_BATTERY, store)
     hot_water = _latest(household_id, "dhw_temp_c", now, timedelta(days=1), store)
+    room_c = round(sum(rooms) / len(rooms), 1) if rooms else None
+    from . import plan_adjustments
+    adjustments = plan_adjustments.load(household_id, sessions)
+    if adjustments:
+        from .heating import _labels
+        fresh = [r for r in store.latest_for_household(household_id) if r["metric"] == "room_temp_c"
+                 and isinstance(r["value"], (int, float)) and now - r["observed_at"] <= FRESH_ROOM]
+        labels = _labels(store, household_id, {r["plugin_id"] for r in fresh})
+        room_c, note = plan_adjustments.comfort_room_c(
+            room_c, [(labels.get((r["plugin_id"], r["device_id"])) or "", float(r["value"])) for r in fresh], adjustments)
+        if note:
+            notes.append(note)
     return PlanInputs(now=now, slots=slots, settings=settings,
-                      room_c=round(sum(rooms) / len(rooms), 1) if rooms else None,
+                      room_c=room_c,
                       battery_soc_pct=soc[-1] if soc else None, house=house_model(household_id, daily, now, sessions),
                       hot_water_connected=bool(hot_water), notes=tuple(notes))
 
@@ -282,6 +294,11 @@ def plan_for(household_id: int, weather_source, now: datetime | None = None, ses
                 plan.setdefault("notes", []).append("The new optimiser couldn't run, so this is the previous planner's plan.")
     if not plan.get("available"):
         return plan
+    from . import plan_adjustments
+    adjustments = plan_adjustments.load(household_id, sessions)
+    plan["adjustments"] = [{"id": a["id"], "kind": a["kind"], "text": plan_adjustments.describe(a)} for a in adjustments]
+    if adjustments:
+        plan.setdefault("notes", []).extend(f"From your notes: {item['text']}" for item in plan["adjustments"])
     from . import control
     gate = control.gate(household_id, now, sessions)
     plan["control"] = {"battery": "live" if gate["open"] else "practice", "reason": gate["reason"]}

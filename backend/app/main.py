@@ -983,7 +983,7 @@ def assistant_loaders(account) -> dict:
     from .automation_plan import load_settings as load_comfort, plan_for, settings_view
     from .optimiser_service import actual_vs_predicted, decision_history, load_settings as load_optimiser, performance
     from .domain.optimiser.settings import to_dict
-    from . import assistant_insights, household_profile
+    from . import assistant_insights, household_profile, plan_adjustments
 
     household = account.id
 
@@ -1022,6 +1022,12 @@ def assistant_loaders(account) -> dict:
         "get_household_profile": lambda: household_profile.build(household, weather_integration_for_account(account)),
         "save_household_note": lambda note: household_profile.add_note(household, note),
         "forget_household_note": lambda number: household_profile.remove_note(household, number),
+        "set_thermostats_held_open": lambda source, note: plan_adjustments.add(
+            household, "thermostats_held_open", {"source": source}, note),
+        "set_secondary_heat": lambda heat_source, room, note, **times: plan_adjustments.add(
+            household, "secondary_heat", {"heat_source": heat_source, "room": room, **times}, note),
+        "set_priority_room": lambda room, note: plan_adjustments.add(household, "priority_room", {"room": room}, note),
+        "remove_plan_adjustment": lambda id: plan_adjustments.remove(household, id),
     }
 
 

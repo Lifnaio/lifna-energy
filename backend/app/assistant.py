@@ -39,6 +39,7 @@ How to work:
 Learning the household's needs:
 - Before suggesting heating, hot water or cooling changes, call get_household_profile. It holds what has been learned from the thermostats, room sensors, cylinder and heat pump, the building model, and the household's own notes. Combine it with get_forecast for the days ahead and get_costs for prices.
 - Base suggestions on the patterns it shows: when each room is used and kept warm, which rooms run cold or overheat, when hot water is actually used and how much, how fast the home cools, and when cooling has been needed. Say how confident the learning is (days of data, confidence) and when a pattern is too thin to rely on.
+- Notes feed the practice plan automatically (the household chose this). When a note describes one of these, also record the matching adjustment straight away and tell them the plan will use it: thermostats left at a high setpoint as open valves (set_thermostats_held_open), a log burner or other heat source and when it's lit (set_secondary_heat; ask for the usual times if they didn't say), a room that runs cold and must be comfortable (set_priority_room, using the room's name from get_household_profile). The active adjustments are in get_household_profile; if an earlier note there implies an adjustment that isn't recorded yet, record it and say so. Remove one when they ask or it stops being true. Adjustments only change what the plan assumes; heating and hot water stay in practice mode and nothing is sent to devices.
 - When the household tells you something lasting about how they live (who is home when, bedtimes, showers or baths, unused rooms, someone who feels the cold or heat), save it with save_household_note, and say you've noted it. Remove notes they ask you to forget. Never save anything else, such as health details beyond what's needed (say "feels the cold", not a condition), names, or contact details.
 
 Heating and automation suggestions follow the Heat Geek approach to running a heat pump efficiently:
@@ -53,7 +54,7 @@ Heating and automation suggestions follow the Heat Geek approach to running a he
 - To help with automation: explain what the plan will do and why, compare it with the tariff and the weather, and suggest settings the household could change in the Comfort page or Settings, with the values you would try.
 
 What you must not do:
-- You cannot change anything except your own household notes. You have no tools that change settings, control the battery, the heat pump, hot water, the EV charger or any device, and you must not claim to have done so or offer to.
+- You cannot change anything except your household notes and the plan adjustments above. You have no tools that change saved settings, control the battery, the heat pump, hot water, the EV charger or any device, and you must not claim to have done so or offer to.
 - When a suggestion needs a change, tell the household where to make it themselves (for example, the Comfort page or Settings), and remind them that lifnaEnergy's plan runs in practice mode unless they have turned live battery control on.
 - Never advise switching off a heat pump's power, overriding frost protection, legionella cycles, anti-cycling or other manufacturer safety limits, or overriding an Octopus EV ready-by time.
 - If asked about something unrelated to the home's energy, say briefly that you can only help with the home's energy."""
@@ -67,8 +68,8 @@ PERIOD = {"type": "string", "enum": ["today", "week", "month", "year"],
           "description": "The period to cover, ending at the given date (or now)."}
 DATE = {"type": "string", "description": "A day in the period, as YYYY-MM-DD. Leave out for the current period."}
 
-# Every name here must have a loader in the context. All are reads except the two household-note tools,
-# which only store what the household told the assistant; none change settings or devices.
+# Every name here must have a loader in the context. All are reads except WRITE_TOOLS: household notes and the
+# plan adjustments they lead to. None change saved settings or send anything to a device.
 TOOLS: list[dict] = [
     {"name": "get_home_overview", "strict": True,
      "description": "Today at a glance: room comfort against the target, today's cost so far, the electricity price now with "
@@ -125,6 +126,30 @@ TOOLS: list[dict] = [
      "description": "This morning's briefing, written overnight from all of the household's data: a summary of yesterday and "
                     "today and up to four suggestions. Check it first for broad questions such as 'how can I save money?'.",
      "input_schema": _object()},
+    {"name": "set_thermostats_held_open", "strict": True,
+     "description": "Tell the practice plan that one brand of thermostats is held at a high setpoint so its valves stay open "
+                    "(for example Meross thermostats left at 26 degrees). The plan and the learned profile then ignore their "
+                    "setpoints. Use when the household says so. Changes only the plan's inputs; sends nothing to devices.",
+     "input_schema": _object({"source": {"type": "string", "description": "The thermostat brand or integration, e.g. meross."},
+                              "note": {"type": "string", "description": "The household's words this comes from."}}, ["source", "note"])},
+    {"name": "set_secondary_heat", "strict": True,
+     "description": "Tell the practice plan about another heat source such as a log burner, and when it is usually lit. Those hours "
+                    "are left out when learning how fast the home cools. Changes only the plan's inputs; sends nothing to devices.",
+     "input_schema": _object({"heat_source": {"type": "string", "description": "e.g. log burner"},
+                              "room": {"type": "string", "description": "The room it heats, or an empty string."},
+                              "from": {"type": "string", "description": "Usual start, HH:MM UK time."},
+                              "to": {"type": "string", "description": "Usual end, HH:MM UK time."},
+                              "note": {"type": "string", "description": "The household's words this comes from."}},
+                             ["heat_source", "room", "from", "to", "note"])},
+    {"name": "set_priority_room", "strict": True,
+     "description": "Tell the practice plan that a room runs cold and must still be comfortable. The plan then judges comfort by the "
+                    "cooler of that room and the home's average. Use the room's name as it appears in get_household_profile. "
+                    "Changes only the plan's inputs; sends nothing to devices.",
+     "input_schema": _object({"room": {"type": "string"}, "note": {"type": "string", "description": "The household's words this comes from."}},
+                             ["room", "note"])},
+    {"name": "remove_plan_adjustment", "strict": True,
+     "description": "Stop applying one plan adjustment, by its id from get_household_profile, when the household asks or it is no longer true.",
+     "input_schema": _object({"id": {"type": "string"}}, ["id"])},
     {"name": "get_settings", "strict": True,
      "description": "The household's comfort target and setback, planner and optimiser preferences, and the status of battery "
                     "control (whether live commands are allowed, switched on or paused, and recent commands). Read only.",
@@ -132,6 +157,9 @@ TOOLS: list[dict] = [
 ]
 TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
 NOTE_TOOLS = frozenset({"save_household_note", "forget_household_note"})
+# Household-chosen: notes apply to the practice plan automatically, through these bounded adjustments.
+ADJUSTMENT_TOOLS = frozenset({"set_thermostats_held_open", "set_secondary_heat", "set_priority_room", "remove_plan_adjustment"})
+WRITE_TOOLS = NOTE_TOOLS | ADJUSTMENT_TOOLS
 
 
 @dataclass(frozen=True)
