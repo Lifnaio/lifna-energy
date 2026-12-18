@@ -20,6 +20,7 @@ from typing import Any
 from datetime import datetime, timedelta
 
 from . import battery as bat
+from .arbitrage import DEFAULT_WEAR_PENCE, ExportHours, night_export_check
 from . import commands as cmd
 from .heating import HeatingPlan, heating_hours, plan_heating, season_for
 from .hot_water import Cylinder, plan_hot_water
@@ -62,6 +63,9 @@ class EngineInputs:
     notes: tuple = ()
     model_notes: tuple = ()
     sources: dict = field(default_factory=dict)
+    # For the night export check: the household's own export hours (None picks them) and battery wear per kWh.
+    night_export_hours: ExportHours | None = None
+    battery_wear_pence: float = DEFAULT_WEAR_PENCE
 
 
 def _marginal(intervals: list[Interval], plan: bat.BatteryPlan | None, spec: bat.BatterySpec | None) -> list[float]:
@@ -309,12 +313,18 @@ def optimise(inputs: EngineInputs) -> dict:
         "penalties": h.chosen.penalties,
         "baseline": "Steady heating at your target, the same hot water, and the battery in its normal self-use mode with no timed grid charging.",
     }
+    # Night export: would exporting the battery overnight and charging either side pay? An evaluation only.
+    night_export = None
+    if bp is not None:
+        night_export = night_export_check(spec, st.battery_soc_pct, intervals, loads, modes, targets, results,
+                                          export_limit_kw=s.export_limit_kw, wear_pence=inputs.battery_wear_pence,
+                                          hours=inputs.night_export_hours)
     confidence = round(min(1.0, 0.25 + 0.35 * inputs.thermal.confidence + 0.25 * inputs.forecast_confidence
                            + (0.15 if has_battery and (st.battery_age or timedelta()) <= timedelta(minutes=30) else 0.0)), 2)
     plan = {
         "available": True, "mode": "practice", "engine": "v2", "plan_id": pid, "generated_at": inputs.now.isoformat(),
         "from": intervals[0].start.isoformat(), "to": intervals[-1].end.isoformat(), "horizon_hours": n / 2,
-        "season": season, "season_reason": season_reason,
+        "season": season, "season_reason": season_reason, "night_export": night_export,
         "comfort": None if st.room_c is None or season == "off" else {
             "room_c": st.room_c, "target_c": target, "band_c": band,
             "state": "comfortable" if abs(st.room_c - target) <= band else ("warm" if st.room_c > target else "cool")},

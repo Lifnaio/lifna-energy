@@ -1006,7 +1006,8 @@ def control_restore(lifna_session: str | None = Cookie(default=None)) -> dict:
 
 class AssistantTurn(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=8000)
+    # Earlier answers can be long; the assistant trims old turns itself rather than refusing the question.
+    content: str = Field(min_length=1, max_length=40000)
 
 
 class AssistantChat(BaseModel):
@@ -1019,6 +1020,15 @@ def assistant_config():
                            model=settings.assistant_model, effort=settings.assistant_effort,
                            requests_per_hour=settings.assistant_requests_per_hour,
                            daily_insights=settings.assistant_daily_insights)
+
+
+def _clock(text: str):
+    from datetime import time as clock
+    try:
+        hour, minute = (int(part) for part in str(text).split(":"))
+        return clock(hour, minute)
+    except (TypeError, ValueError):
+        raise ValueError(f"{text!r} is not a time like 00:30") from None
 
 
 def assistant_loaders(account) -> dict:
@@ -1051,6 +1061,28 @@ def assistant_loaders(account) -> dict:
         daily = source.daily_forecast()
         return {"weather_now": source.current(), "daily": daily, "energy": build(household, daily)}
 
+    def night_export(export_from: str | None = None, export_until: str | None = None,
+                     wear_pence: float | None = None) -> dict:
+        from dataclasses import replace
+        from .domain.optimiser.arbitrage import DEFAULT_WEAR_PENCE, ExportHours
+        from .domain.optimiser.engine import optimise
+        from .optimiser_service import gather
+        hours = None
+        if export_from or export_until:
+            if not (export_from and export_until):
+                raise ValueError("give both export_from and export_until, or neither")
+            hours = ExportHours(_clock(export_from), _clock(export_until))
+        wear = DEFAULT_WEAR_PENCE if wear_pence is None else max(0.0, min(20.0, float(wear_pence)))
+        inputs = replace(gather(household, weather_integration_for_account(account)),
+                         night_export_hours=hours, battery_wear_pence=wear)
+        result = optimise(inputs)
+        if not result.get("available"):
+            return {"available": False, "reason": result.get("message")}
+        check = result.get("night_export") or {"available": False, "reason": "No battery reading, so this can't be checked."}
+        return {**check, "tariff_tonight": [
+            {"start": s_["start"], "import_pence": s_.get("import_pence"), "export_pence": s_.get("export_pence")}
+            for s_ in result.get("slots", [])[:48]]}
+
     def all_settings() -> dict:
         optimiser, optimiser_saved = load_optimiser(household)
         return {"comfort": settings_view(*load_comfort(household)), "optimiser": {**to_dict(optimiser), "saved": optimiser_saved},
@@ -1064,6 +1096,7 @@ def assistant_loaders(account) -> dict:
         "get_heat_pump_performance": lambda: performance(household),
         "get_solar_battery": lambda: solar_battery_values(household),
         "get_plan": lambda: plan_for(household, weather_integration_for_account(account)),
+        "get_night_export_check": night_export,
         "get_plan_history": lambda: {"decisions": decision_history(household), "actual_vs_predicted": actual_vs_predicted(household)},
         "get_forecast": forecast,
         "get_settings": all_settings,
@@ -1086,7 +1119,7 @@ def assistant_briefing_data(household_id: int) -> dict | None:
     loaders = assistant_loaders(SimpleNamespace(id=household_id))
     context = {}
     for name in ("get_home_overview", "get_heating", "get_heat_pump_performance", "get_household_profile", "get_solar_battery",
-                 "get_plan", "get_plan_history", "get_forecast", "get_settings"):
+                 "get_plan", "get_plan_history", "get_forecast", "get_settings", "get_night_export_check"):
         try:
             context[name.removeprefix("get_")] = loaders[name]()
         except Exception:  # noqa: BLE001 - leave out what failed
@@ -1141,17 +1174,49 @@ def assistant_status(lifna_session: str | None = Cookie(default=None)) -> dict:
     return {"available": config.available, "model": config.model if config.available else None}
 
 
+ASSISTANT_WAIT_S = 20.0
+
+
+def _assistant_job_reply(account_id: int, job_id: str, response: Response) -> dict:
+    from . import assistant_jobs
+    try:
+        outcome = assistant_jobs.result(account_id, job_id)
+    except assistant_jobs.Failed as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from None
+    if outcome is None:
+        raise HTTPException(status_code=404, detail="That answer is no longer available. Please ask again.")
+    if outcome.get("status") == "running":
+        response.status_code = 202
+        return {"status": "running", "job": job_id}
+    return outcome
+
+
 @app.post("/api/v1/assistant/chat")
-def assistant_chat(body: AssistantChat, lifna_session: str | None = Cookie(default=None)) -> dict:
-    """Answer a question about the household's energy. Read-only: the assistant has no tools that change anything."""
+def assistant_chat(body: AssistantChat, response: Response, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Answer a question about the household's energy.
+
+    The answer runs in the background. If it is ready within a few seconds it comes back here;
+    otherwise this returns 202 with a job id to fetch from GET /api/v1/assistant/chat/{job}.
+    The assistant reads data and can only *suggest* plan changes, which wait for the household's approval.
+    """
+    from . import assistant_jobs
     from .assistant import AssistantUnavailable, RateLimited, answer
     account = require_account(lifna_session)
-    try:
-        return answer([turn.model_dump() for turn in body.messages], assistant_loaders(account), assistant_config(), account.id)
-    except RateLimited as error:
-        raise HTTPException(status_code=429, detail=str(error)) from None
-    except AssistantUnavailable as error:
-        raise HTTPException(status_code=503, detail=str(error)) from None
+    messages = [turn.model_dump() for turn in body.messages]
+    loaders, config = assistant_loaders(account), assistant_config()
+    job_id = assistant_jobs.start(account.id, lambda: answer(messages, loaders, config, account.id),
+                                  errors={RateLimited: 429, AssistantUnavailable: 503})
+    assistant_jobs.wait(job_id, ASSISTANT_WAIT_S)
+    return _assistant_job_reply(account.id, job_id, response)
+
+
+@app.get("/api/v1/assistant/chat/{job_id}")
+def assistant_chat_job(job_id: str, response: Response, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """The answer to a question asked with POST /api/v1/assistant/chat, or 202 while it is still being worked out."""
+    from . import assistant_jobs
+    account = require_account(lifna_session)
+    assistant_jobs.wait(job_id, ASSISTANT_WAIT_S)
+    return _assistant_job_reply(account.id, job_id, response)
 
 
 @app.get("/api/v1/weather/location")

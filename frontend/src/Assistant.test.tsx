@@ -56,3 +56,31 @@ it('keeps the question and shows the error when the answer fails', async () => {
   expect(host.querySelectorAll('.assistant-turn').length).toBe(0)
   await act(async () => root.unmount())
 })
+
+it('waits for a slow answer by asking again', async () => {
+  const fetchMock = vi.fn((url: string) => url === '/api/v1/assistant'
+    ? json({ available: true })
+    : url === '/api/v1/assistant/insights' ? json({ available: false })
+    : url === '/api/v1/assistant/chat' ? json({ status: 'running', job: 'abc' }, 202)
+    : fetchMock.mock.calls.filter(([u]) => u === '/api/v1/assistant/chat/abc').length < 2
+      ? json({ status: 'running', job: 'abc' }, 202)
+      : json({ reply: 'Night export earns about 11p a night.', tools_used: ['get_night_export_check'] }))
+  vi.stubGlobal('fetch', fetchMock)
+  const { host, root } = await mount()
+  await act(async () => (host.querySelector('.assistant-launcher') as HTMLButtonElement).click())
+  await act(async () => (host.querySelector('.assistant-suggestions button') as HTMLButtonElement).click())
+  expect(host.querySelector('.assistant-turn.assistant')?.textContent).toBe('Night export earns about 11p a night.')
+  await act(async () => root.unmount())
+})
+
+it('explains a gateway timeout instead of a blank error', async () => {
+  vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/v1/assistant'
+    ? json({ available: true })
+    : url === '/api/v1/assistant/insights' ? json({ available: false })
+    : Promise.resolve(new Response('<html>Gateway Timeout</html>', { status: 504 }))))
+  const { host, root } = await mount()
+  await act(async () => (host.querySelector('.assistant-launcher') as HTMLButtonElement).click())
+  await act(async () => (host.querySelector('.assistant-suggestions button') as HTMLButtonElement).click())
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('taking too long')
+  await act(async () => root.unmount())
+})
