@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # sent to the Anthropic API.
     assistant_enabled: bool = False
     anthropic_api_key: str | None = None
-    assistant_model: str = "claude-opus-5-5"
+    assistant_model: str = "claude-sonnet-5-5"  # claude-opus-5-5 also works
     assistant_effort: str = "medium"
     assistant_requests_per_hour: int = 30
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

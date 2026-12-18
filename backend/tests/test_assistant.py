@@ -7,7 +7,7 @@ from app import assistant
 from app.assistant import AssistantConfig, AssistantUnavailable, NOTE_TOOLS, RateLimited, TOOL_NAMES, TOOLS, answer, run_tool
 
 NOW = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
-CONFIG = AssistantConfig(enabled=True, api_key="test-key", model="claude-opus-5-5", effort="medium", requests_per_hour=100)
+CONFIG = AssistantConfig(enabled=True, api_key="test-key", model="claude-sonnet-5-5", effort="medium", requests_per_hour=100)
 
 
 def text(value):
@@ -63,7 +63,7 @@ class AnswerTests(unittest.TestCase):
         client = FakeClient(response("end_turn", text("Hi.")))
         answer([{"role": "user", "content": "Hello"}], loaders(), CONFIG, 1, client=client, now=NOW)
         request = client.requests[0]
-        self.assertEqual(request["model"], "claude-opus-5-5")
+        self.assertEqual(request["model"], "claude-sonnet-5-5")
         self.assertEqual(request["thinking"], {"type": "adaptive"})
         self.assertEqual(request["output_config"], {"effort": "medium"})
         self.assertEqual(request["fallbacks"], "default")
@@ -136,6 +136,13 @@ class ReadOnlyTests(unittest.TestCase):
         self.assertIn("You cannot change anything", assistant.SYSTEM_PROMPT)
         self.assertIn("legionella", assistant.SYSTEM_PROMPT)
         self.assertIn("Heat Geek", assistant.SYSTEM_PROMPT)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_defaults_to_sonnet_and_accepts_opus(self):
+        from app.config import Settings
+        self.assertEqual(Settings(_env_file=None).assistant_model, "claude-sonnet-5-5")
+        self.assertEqual(Settings(_env_file=None, assistant_model="claude-opus-5-5").assistant_model, "claude-opus-5-5")
 
 
 class RouteTests(unittest.TestCase):
