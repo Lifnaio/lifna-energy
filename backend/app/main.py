@@ -1142,14 +1142,17 @@ def plan_adjustments_view(lifna_session: str | None = Cookie(default=None)) -> d
 
 
 @app.post("/api/v1/plan/adjustments/{adjustment_id}/{action}")
-def plan_adjustment_action(adjustment_id: str, action: Literal["approve", "dismiss"],
+def plan_adjustment_action(adjustment_id: str, action: Literal["approve", "dismiss", "close"],
                            lifna_session: str | None = Cookie(default=None)) -> dict:
-    """Only the household, signed in, approves a suggestion or dismisses/removes an adjustment. The assistant can't."""
+    """Only the household, signed in, approves a suggestion or dismisses/removes an adjustment. The assistant can't.
+    Close hides an approved adjustment's card; it stays in use and is listed under "Adjustments in use"."""
     from . import plan_adjustments
     household = require_account(lifna_session).id
     try:
         if action == "approve":
             plan_adjustments.approve(household, adjustment_id)
+        elif action == "close":
+            plan_adjustments.close(household, adjustment_id)
         else:
             plan_adjustments.remove(household, adjustment_id)
     except ValueError as error:

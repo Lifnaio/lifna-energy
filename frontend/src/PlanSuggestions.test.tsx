@@ -24,8 +24,8 @@ it('approves a suggestion only when the household taps Approve', async () => {
   await act(async () => approve.click())
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/plan/adjustments/a1/approve', { method: 'POST' })
   expect(changed).toHaveBeenCalled()
-  expect(host.textContent).toContain('In use from your notes')
-  expect([...host.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Remove'])
+  expect(host.textContent).toContain('Approved and in use')
+  expect([...host.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Close', 'Remove'])
   await act(async () => root.unmount())
 })
 
@@ -35,5 +35,23 @@ it('shows nothing when there are no suggestions', async () => {
   const host = document.createElement('div'), root = createRoot(host)
   await act(async () => root.render(<PlanSuggestions />))
   expect(host.innerHTML).toBe('')
+  await act(async () => root.unmount())
+})
+
+it('closes an approved adjustment and keeps it in a compact list', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const approved = { ...suggestion, status: 'approved', text: 'Meross thermostats are held open.' }
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => init?.method === 'POST'
+    ? json({ pending: [], approved: [{ ...approved, closed: true }] })
+    : json({ pending: [], approved: [approved] }))
+  vi.stubGlobal('fetch', fetchMock)
+  const host = document.createElement('div'), root = createRoot(host)
+  await act(async () => root.render(<PlanSuggestions showApproved />))
+  const close = [...host.querySelectorAll('button')].find(b => b.textContent === 'Close')!
+  await act(async () => close.click())
+  expect(fetchMock).toHaveBeenCalledWith('/api/v1/plan/adjustments/a1/close', { method: 'POST' })
+  expect(host.querySelector('.plan-suggestions')).toBeNull()
+  expect(host.querySelector('.plan-adjustments-compact summary')?.textContent).toBe('1 adjustment from your notes in use')
+  expect(host.textContent).toContain('Meross thermostats are held open.')
   await act(async () => root.unmount())
 })

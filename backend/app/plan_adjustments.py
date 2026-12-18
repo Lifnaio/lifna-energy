@@ -140,6 +140,17 @@ def approve(household_id: int, adjustment_id: str, now: datetime | None = None, 
     return item
 
 
+def close(household_id: int, adjustment_id: str, sessions=SessionLocal) -> dict:
+    """The household has seen an approved adjustment: stop showing it as a card. It stays in use."""
+    current = load(household_id, sessions)
+    item = next((a for a in current if a["id"] == adjustment_id), None)
+    if item is None or item.get("status") != "approved":
+        raise ValueError("Only an approved adjustment can be closed.")
+    item["closed"] = True
+    _save(household_id, current, sessions)
+    return item
+
+
 def withdraw(household_id: int, adjustment_id: str, sessions=SessionLocal) -> dict:
     """The assistant takes back one of its own suggestions that hasn't been approved."""
     current = load(household_id, sessions)
@@ -209,5 +220,5 @@ def comfort_room_c(base: float | None, rooms: list[tuple[str, float]], adjustmen
 
 def view(household_id: int, sessions=SessionLocal) -> dict:
     items = [{"id": a["id"], "kind": a["kind"], "status": a.get("status"), "text": describe(a), "note": a.get("note"),
-              "created_at": a.get("created_at")} for a in load(household_id, sessions)]
+              "created_at": a.get("created_at"), "closed": bool(a.get("closed"))} for a in load(household_id, sessions)]
     return {"pending": [i for i in items if i["status"] != "approved"], "approved": [i for i in items if i["status"] == "approved"]}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-type Item = { id: string; kind: string; status: string; text: string; note?: string | null }
+type Item = { id: string; kind: string; status: string; text: string; note?: string | null; closed?: boolean }
 type View = { pending: Item[]; approved: Item[] }
 
 /** Plan changes the assistant has suggested, waiting for Approve or Dismiss, and the approved ones in use. */
@@ -15,7 +15,7 @@ export function PlanSuggestions({ refresh = 0, showApproved = false, onChanged }
     return () => { active = false }
   }, [refresh])
 
-  async function act(id: string, action: 'approve' | 'dismiss') {
+  async function act(id: string, action: 'approve' | 'dismiss' | 'close') {
     setBusy(id); setError('')
     try {
       const response = await fetch(`/api/v1/plan/adjustments/${encodeURIComponent(id)}/${action}`, { method: 'POST' })
@@ -27,7 +27,24 @@ export function PlanSuggestions({ refresh = 0, showApproved = false, onChanged }
     } finally { setBusy('') }
   }
 
-  if (!view || (!view.pending.length && !(showApproved && view.approved.length))) return null
+  if (!view) return null
+  const fresh = showApproved ? view.approved.filter(item => !item.closed) : []
+  const closed = showApproved ? view.approved.filter(item => item.closed) : []
+  const removable = (item: Item) => <li key={item.id}>
+    <p>{item.text}</p>
+    <div className="plan-suggestion-actions">
+      <button className="secondary-button" disabled={busy === item.id} onClick={() => void act(item.id, 'dismiss')}>Remove</button>
+    </div>
+  </li>
+  if (!view.pending.length && !fresh.length) {
+    // Approved adjustments the household has closed: still in use, listed quietly here.
+    if (!closed.length) return null
+    return <details className="plan-adjustments-compact">
+      <summary>{closed.length === 1 ? '1 adjustment' : `${closed.length} adjustments`} from your notes in use</summary>
+      <ul>{closed.map(removable)}</ul>
+      {error && <p role="alert" className="assistant-error">{error}</p>}
+    </details>
+  }
   return <section className="plan-suggestions" aria-label="Suggested plan changes">
     {view.pending.length > 0 && <>
       <b>Suggested plan changes</b>
@@ -41,15 +58,18 @@ export function PlanSuggestions({ refresh = 0, showApproved = false, onChanged }
         </div>
       </li>)}</ul>
     </>}
-    {showApproved && view.approved.length > 0 && <>
-      <b>In use from your notes</b>
-      <ul>{view.approved.map(item => <li key={item.id}>
+    {fresh.length > 0 && <>
+      <b>Approved and in use</b>
+      <small>It stays in use after you close this card. You can still review or remove it in the short list on this page.</small>
+      <ul>{fresh.map(item => <li key={item.id}>
         <p>{item.text}</p>
         <div className="plan-suggestion-actions">
+          <button className="primary-button" disabled={busy === item.id} onClick={() => void act(item.id, 'close')}>Close</button>
           <button className="secondary-button" disabled={busy === item.id} onClick={() => void act(item.id, 'dismiss')}>Remove</button>
         </div>
       </li>)}</ul>
     </>}
+    {closed.length > 0 && <small className="plan-suggestions-more">Also in use: {closed.length === 1 ? '1 earlier adjustment' : `${closed.length} earlier adjustments`}.</small>}
     {error && <p role="alert" className="assistant-error">{error}</p>}
   </section>
 }

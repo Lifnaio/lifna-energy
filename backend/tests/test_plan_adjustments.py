@@ -48,6 +48,17 @@ class AdjustmentTests(unittest.TestCase):
         self.assertEqual([a["id"] for a in pa.pending(1, self.sessions)], [second["id"]])
         self.assertFalse(pa.add(1, "priority_room", {"room": "Bedroom"}, sessions=self.sessions)["saved"])
 
+    def test_closing_an_approved_adjustment_keeps_it_in_use(self):
+        item = pa.add(1, "thermostats_held_open", {"source": "meross"}, sessions=self.sessions)["adjustment"]
+        with self.assertRaises(ValueError):
+            pa.close(1, item["id"], self.sessions)  # still waiting for approval
+        pa.approve(1, item["id"], sessions=self.sessions)
+        pa.close(1, item["id"], self.sessions)
+        self.assertEqual([a["id"] for a in pa.active(1, self.sessions)], [item["id"]])
+        self.assertTrue(pa.view(1, self.sessions)["approved"][0]["closed"])
+        pa.remove(1, item["id"], self.sessions)
+        self.assertEqual(pa.active(1, self.sessions), [])
+
     def test_assistant_can_withdraw_only_its_pending_suggestions(self):
         item = pa.add(1, "thermostats_held_open", {"source": "meross"}, sessions=self.sessions)["adjustment"]
         pa.approve(1, item["id"], sessions=self.sessions)
