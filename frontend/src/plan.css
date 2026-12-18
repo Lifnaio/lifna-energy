@@ -15,6 +15,7 @@
 .plan-more[open] summary { margin-bottom: 10px; }
 .plan-events { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--lifna-border, #e2e8f0); }
 .plan-events ul { list-style: none; padding: 0; margin: 0 0 10px; }
+.plan-events .next-event { margin: 4px 0 8px; }
 .plan-events li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--lifna-border, #e2e8f0); }
 .plan-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .practice-pill { padding: 4px 10px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: .8rem; font-weight: 750; }

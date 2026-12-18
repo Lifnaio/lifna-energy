@@ -7,6 +7,7 @@ import './plan.css'
 // The plan shows what lifnaEnergy would do over the next 24 hours and why. Nothing is sent to equipment.
 
 export type OctopusEvent = { kind: 'saving_session' | 'happy_hour'; start: string; end: string }
+export type OctopusEvents = { state: 'not_connected' | 'waiting' | 'available' | 'unavailable'; checked_at: string | null; joined_campaign: boolean; events: OctopusEvent[] }
 export type ComfortSettings = {
   target_c: number; band_c: number; season: 'auto' | 'heating' | 'cooling' | 'off'
   cooling_enabled: boolean; cooling_target_c: number
@@ -42,6 +43,7 @@ export type Control = {
 const money = (value: number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value)
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' })
+const when = (event: OctopusEvent) => `${day(event.start)} ${clock(event.start)}–${clock(event.end)}`
 const ICON: Record<string, string> = { battery: '🔋', heating: '♨', cooling: '❄', hot_water: '🚿' }
 const EVENT_LABEL = { saving_session: 'Saving Session or Power Down', happy_hour: 'Happy Hour (free electricity)' } as const
 
@@ -87,6 +89,8 @@ export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
   const [eventKind, setEventKind] = useState<OctopusEvent['kind']>('happy_hour')
   const [eventStart, setEventStart] = useState('')
   const [eventHours, setEventHours] = useState(1)
+  const [octopus, setOctopus] = useState<OctopusEvents | null>(null)
+  useEffect(() => { readData('/api/v1/integrations/octopus/events').then(setOctopus).catch(() => setOctopus(null)) }, [])
   useEffect(() => { readData('/api/v1/comfort/settings').then(setSettings).catch(() => setError('Could not load your comfort settings. Try again shortly.')) }, [])
   if (!settings) return <section className="card comfort-targets">{error ? <p role="alert">{error}</p> : <p role="status">Loading comfort settings…</p>}</section>
   const edit = (changes: Partial<ComfortSettings>) => { setSettings({ ...settings, ...changes }); setStatus('') }
@@ -169,17 +173,29 @@ export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
     </form>
     <div className="plan-events">
       <h4>Octopus events</h4>
-      <p className="muted">Add Saving Sessions, Power Downs and weekend Happy Hours you have joined. The plan runs the house from the battery during a saving event, and charges and pre-heats in a Happy Hour.</p>
+      {octopus?.state === 'available' ? <>
+        {octopus.events.length > 0
+          ? <p className="next-event"><strong>Next: {EVENT_LABEL[octopus.events[0].kind]}</strong> · {when(octopus.events[0])}</p>
+          : <p className="next-event">No upcoming events. Join a Saving Session, Power Down or Happy Hour in the Octopus app and it shows here within half an hour.</p>}
+        {octopus.events.length > 1 && <ul>{octopus.events.slice(1).map(event => <li key={event.kind + event.start}><span>{EVENT_LABEL[event.kind]} · {when(event)}</span></li>)}</ul>}
+        <p className="muted">Read from your Octopus account{octopus.checked_at ? `, last checked ${clock(octopus.checked_at)}` : ''}. The plan runs the house from the battery during a saving event, and charges and pre-heats in a Happy Hour.</p>
+      </> : <p className="muted">{octopus?.state === 'not_connected'
+        ? 'Connect your Octopus account in Settings and the Saving Sessions, Power Downs and Happy Hours you join show here automatically. Until then, add them by hand.'
+        : octopus?.state === 'waiting' ? 'Checking your Octopus account for events. You can add one by hand in the meantime.'
+        : octopus?.state === 'unavailable' ? 'Octopus did not return your events, usually because the account is not signed up to Octoplus. Add events you have joined by hand.'
+        : 'Add Saving Sessions, Power Downs and weekend Happy Hours you have joined.'}</p>}
       {settings.events.length > 0 && <ul>{settings.events.map((event, index) => <li key={event.start + index}>
-        <span>{EVENT_LABEL[event.kind]} · {day(event.start)} {clock(event.start)}–{clock(event.end)}</span>
+        <span>{EVENT_LABEL[event.kind]} · {when(event)} · added by you</span>
         <button type="button" className="text-button" onClick={() => removeEvent(index)}>Remove</button></li>)}</ul>}
-      <div className="plan-fields event-fields">
-        <label>Event<select value={eventKind} onChange={e => setEventKind(e.target.value as OctopusEvent['kind'])}>
-          <option value="happy_hour">{EVENT_LABEL.happy_hour}</option><option value="saving_session">{EVENT_LABEL.saving_session}</option></select></label>
-        <label>Starts<input type="datetime-local" step={1800} value={eventStart} min={localInput(new Date().toISOString())} onChange={e => setEventStart(e.target.value)} /></label>
-        <label>Hours<select value={eventHours} onChange={e => setEventHours(Number(e.target.value))}>{[0.5, 1, 1.5, 2, 3].map(h => <option key={h} value={h}>{h}</option>)}</select></label>
-      </div>
-      <button type="button" className="secondary-button" disabled={!eventStart || saving} onClick={addEvent}>Add event</button>
+      {octopus?.state !== 'available' && <>
+        <div className="plan-fields event-fields">
+          <label>Event<select value={eventKind} onChange={e => setEventKind(e.target.value as OctopusEvent['kind'])}>
+            <option value="happy_hour">{EVENT_LABEL.happy_hour}</option><option value="saving_session">{EVENT_LABEL.saving_session}</option></select></label>
+          <label>Starts<input type="datetime-local" step={1800} value={eventStart} min={localInput(new Date().toISOString())} onChange={e => setEventStart(e.target.value)} /></label>
+          <label>Hours<select value={eventHours} onChange={e => setEventHours(Number(e.target.value))}>{[0.5, 1, 1.5, 2, 3].map(h => <option key={h} value={h}>{h}</option>)}</select></label>
+        </div>
+        <button type="button" className="secondary-button" disabled={!eventStart || saving} onClick={addEvent}>Add event</button>
+      </>}
     </div>
   </section>
 }

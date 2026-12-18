@@ -199,6 +199,20 @@ class OctopusEvents(Base_):
         service.sync_events(store, gql, "fictional", now=NOW)
         self.assertEqual(store.get("octopus_events")["events"][0]["kind"], "saving_session")
 
+    def test_events_view_lists_upcoming_joined_events(self):
+        Store(1, self.s).put("octopus_events", {"state": "available", "checked_at": NOW.isoformat(), "events": [
+            {"kind": "saving_session", "start": "2026-12-01T17:00:00+00:00", "end": "2026-12-01T18:00:00+00:00", "source": "octopus"},
+            {"kind": "happy_hour", "start": "2026-12-19T13:00:00+00:00", "end": "2026-12-19T14:00:00+00:00", "source": "octopus"}]})
+        with patch.object(service, "credentials", lambda h: {"account_number": "fictional"}), \
+                patch.object(service, "Store", lambda h: Store(h, self.s)):
+            view = service.events_view(1, now=NOW)
+        self.assertEqual(view["state"], "available")
+        self.assertEqual(view["events"], [{"kind": "happy_hour", "start": "2026-12-19T13:00:00+00:00", "end": "2026-12-19T14:00:00+00:00"}])
+
+    def test_events_view_without_octopus(self):
+        with patch.object(service, "credentials", lambda h: None):
+            self.assertEqual(service.events_view(1, now=NOW)["state"], "not_connected")
+
     def test_events_merge_with_hand_added_ones(self):
         from app.domain.planner import ComfortSettings
         Store(1, self.s).put("octopus_events", {"events": [

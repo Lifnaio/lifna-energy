@@ -400,6 +400,20 @@ def usage_view(household,period='day',date=None,direction='import'):
     dispatches=dispatch_windows(stored_dispatches(store))
     return usage(points,store.rows('reading'),store.rows('rate'),config,period,date,direction,dispatches=dispatches)
 
+def events_view(household,now=None):
+    """Upcoming Octoplus events the household has joined, for the Comfort page.
+    state: not_connected (no Octopus account), waiting (not read yet), available, or unavailable (not in Octoplus or the read failed)."""
+    now=now or datetime.now(timezone.utc)
+    if not credentials(household): return {'state':'not_connected','checked_at':None,'joined_campaign':False,'events':[]}
+    stored=Store(household).get('octopus_events',default={}) or {}
+    upcoming=[]
+    for event in stored.get('events') or []:
+        try:
+            if instant(event['end'])>now: upcoming.append({k:event[k] for k in ('kind','start','end')})
+        except (KeyError,TypeError,ValueError): continue
+    return {'state':stored.get('state') or 'waiting','checked_at':stored.get('checked_at'),
+            'joined_campaign':bool(stored.get('joined_campaign')),'events':sorted(upcoming,key=lambda e:e['start'])}
+
 def run_job(household,kind):
     store=Store(household);owner=store.claim(kind)
     if not owner: return

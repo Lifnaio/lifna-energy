@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { BatteryControl, ComfortPlanner, type ComfortSettings, type Control, type Plan } from './Plan'
+import { BatteryControl, ComfortPlanner, ComfortTargets, type ComfortSettings, type Control, type Plan } from './Plan'
 
 const settings: ComfortSettings = {
   target_c: 20.5, band_c: 0.5, season: 'auto', cooling_enabled: true, cooling_target_c: 23, setback_enabled: false,
@@ -145,4 +145,29 @@ it('sets band, season, cooling and night settings with the new controls', async 
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(body).toMatchObject({ band_c: 1, season: 'heating', cooling_target_c: 23.5, setback_enabled: true, setback_c: 18 })
   await act(async () => root.unmount())
+})
+
+const renderTargets = async (octopus: object) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => ({ ok: true, status: 200,
+    json: async () => path.includes('octopus/events') ? octopus : settings })))
+  const host = document.createElement('div'), root = createRoot(host)
+  await act(async () => root.render(<ComfortTargets />))
+  return host
+}
+
+it('shows the next Octopus event read from the account, with no manual form', async () => {
+  const host = await renderTargets({ state: 'available', checked_at: '2026-12-18T11:45:00+00:00', joined_campaign: true, events: [
+    { kind: 'happy_hour', start: '2026-12-20T13:00:00+00:00', end: '2026-12-20T14:00:00+00:00' },
+    { kind: 'saving_session', start: '2026-12-22T17:00:00+00:00', end: '2026-12-22T18:00:00+00:00' }] })
+  expect(host.querySelector('.next-event')?.textContent).toBe('Next: Happy Hour (free electricity) · Sun 20 Dec 13:00–14:00')
+  expect(host.textContent).toContain('Saving Session or Power Down · Tue 22 Dec 17:00–18:00')
+  expect(host.textContent).toContain('last checked 11:45')
+  expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Add event')).toBe(false)
+})
+
+it('keeps the manual form when Octopus is not connected', async () => {
+  const host = await renderTargets({ state: 'not_connected', checked_at: null, joined_campaign: false, events: [] })
+  expect(host.textContent).toContain('Connect your Octopus account in Settings')
+  expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Add event')).toBe(true)
 })
