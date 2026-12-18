@@ -187,6 +187,12 @@ class OctopusHistoryRequest(BaseModel):
     end: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
 
 
+@app.get('/api/v1/integrations/octopus/events')
+def octopus_events(lifna_session: str | None = Cookie(default=None)):
+    """Saving Sessions, Power Downs and Happy Hours the household has joined, read from Octopus."""
+    return octopus_service.events_view(require_account(lifna_session).id)
+
+
 @app.get('/api/v1/integrations/octopus/history')
 def octopus_history(lifna_session: str | None = Cookie(default=None)):
     from .integrations.octopus_platform.history import report
