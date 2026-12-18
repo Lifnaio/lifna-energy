@@ -136,6 +136,7 @@ class ReadOnlyTests(unittest.TestCase):
         self.assertIn("You cannot change anything", assistant.SYSTEM_PROMPT)
         self.assertIn("legionella", assistant.SYSTEM_PROMPT)
         self.assertIn("Heat Geek", assistant.SYSTEM_PROMPT)
+        self.assertIn("24 to 25 degrees", assistant.SYSTEM_PROMPT)  # Radiant cooling: don't chase low air temperatures.
 
 
 class ConfigTests(unittest.TestCase):
