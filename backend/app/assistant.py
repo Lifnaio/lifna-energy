@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 8
 MAX_TOOL_RESULT_CHARS = 24_000
 MAX_HISTORY_TURNS = 20
+MAX_TURN_CHARS = 6000  # an earlier turn longer than this is trimmed, keeping its start and end
+ANSWER_BUDGET_S = 240.0  # stop looking things up after this long and answer with what is known
 
 # Stable across requests so the prompt cache holds; the time of the question goes in the user turn.
 SYSTEM_PROMPT = """You are the energy assistant inside lifnaEnergy, a home-energy app for one household in the UK.
@@ -52,6 +54,12 @@ Heating and automation suggestions follow the Heat Geek approach to running a he
 - Hot water: size the reheat to the learned daily use and time it in the cheapest hours before the busiest use times, at the lowest temperature that meets the household's needs (often around 45 to 50 degrees), leaving the weekly legionella cycle in place.
 - Cooling, where the heat pump can cool (Heat Geek's radiant cooling advice): don't chase low air temperatures. With underfloor or other radiant cooling, a cool floor takes heat from people directly, so air at about 24 to 25 degrees feels comfortable; aiming for 19 to 21 degrees wastes energy and risks condensation. Suggest a cooling target around 24 to 25 degrees (lower only if the household says they're still too warm), a gentle flow of about 18 to 20 degrees that always stays above the dew point, steady running rather than blasts, pre-cooling in cheap or solar hours before the warmest part of the day, and shading and night ventilation first. Compare with the household's cooling target and the rooms' learned peaks.
 - Time the battery, hot water and EV charging to the cheapest tariff windows, and avoid using the grid in peak windows.
+
+Exporting from the battery (battery arbitrage):
+- Some households export the battery at night and charge it in cheap slots before and after. When asked about this or anything like it, call get_night_export_check (with their export hours if they said them) and get_costs for the tariff. Don't guess.
+- It pays only when the export price is above the refill price divided by the round-trip efficiency (about 85 to 90%), plus battery wear (about 2p per kWh by default): for example a 7p refill needs an export price above about 10p. A flat export rate above that makes it worthwhile; below it, the household loses money on every kWh.
+- Also check what the battery would otherwise do: energy exported at night must be back in the battery before the dearer daytime hours, the house's own use during the export comes from the battery or the grid, and a cheap window too short to refill both sides leaves the battery low in the morning. The check simulates all of this; explain its result with its figures (export price, refill price, break-even, kWh, £ per night) and roughly what it adds up to over a month.
+- lifnaEnergy's plan doesn't export at night by itself. If the household wants to keep doing it, they set it up on their battery themselves; never claim you can schedule it.
 - Explain each suggestion with the household's own figures (temperatures, flow temperature, starts per hour, COP, prices) and the likely effect, and say when the data is too thin to be sure. lifnaEnergy is not affiliated with or endorsed by Heat Geek; don't claim it is.
 - To help with automation: explain what the plan will do and why, compare it with the tariff and the weather, and suggest settings the household could change in the Comfort page or Settings, with the values you would try.
 
@@ -102,6 +110,14 @@ TOOLS: list[dict] = [
      "description": "lifnaEnergy's plan for the next 24 hours (battery charging, heating, hot water) with its reasons and the "
                     "predicted cost. It runs in practice mode unless live battery control is on.",
      "input_schema": _object()},
+    {"name": "get_night_export_check", "strict": True,
+     "description": "Whether exporting the battery to the grid overnight, and charging it from cheap power either side, pays tonight. "
+                    "Runs lifnaEnergy's optimiser twice with the household's real prices, battery, solar forecast and expected use: once "
+                    "as planned, once with the night export. Returns the gain or loss in pounds after round-trip losses and a battery wear "
+                    "allowance, the break-even export price, and tonight's import and export prices. An evaluation only; changes nothing.",
+     "input_schema": _object({"export_from": {"type": "string", "description": "Start of the export, HH:MM UK time. Leave out to let the check pick the hours."},
+                              "export_until": {"type": "string", "description": "End of the export, HH:MM UK time. Give it with export_from."},
+                              "wear_pence": {"type": "number", "description": "Battery wear per extra kWh cycled, in pence. Leave out for the default of 2p."}})},
     {"name": "get_plan_history", "strict": True,
      "description": "Past planning decisions and, for completed days, the predicted against actual cost.",
      "input_schema": _object()},
@@ -226,9 +242,16 @@ def run_tool(name: str, arguments: dict, loaders: Loaders) -> tuple[str, bool]:
     return text, False
 
 
+def _trim(text: str) -> str:
+    if len(text) <= MAX_TURN_CHARS:
+        return text
+    half = MAX_TURN_CHARS // 2
+    return f"{text[:half]}\n…(trimmed)…\n{text[-half:]}"
+
+
 def _history(messages: list[dict]) -> list[dict]:
     """Earlier turns as plain text only, oldest dropped first, starting with the household."""
-    turns = [{"role": m["role"], "content": m["content"]} for m in messages[-MAX_HISTORY_TURNS:]]
+    turns = [{"role": m["role"], "content": _trim(m["content"])} for m in messages[-MAX_HISTORY_TURNS:]]
     while turns and turns[0]["role"] != "user":
         turns.pop(0)
     return turns
@@ -253,7 +276,14 @@ def answer(messages: list[dict], loaders: Loaders, config: AssistantConfig, hous
     conversation[-1] = {"role": "user", "content": f"[Asked at {now.isoformat(timespec='minutes')}]\n{latest}"}
 
     used: list[str] = []
-    for _ in range(MAX_TOOL_ROUNDS + 1):
+    started = time.monotonic()
+    for round_ in range(MAX_TOOL_ROUNDS + 1):
+        last_round = round_ == MAX_TOOL_ROUNDS or time.monotonic() - started > ANSWER_BUDGET_S
+        if last_round and round_ and isinstance(conversation[-1]["content"], list):
+            # Out of lookups or time: ask for the answer now, from what has been gathered.
+            conversation[-1]["content"].append({"type": "text", "text":
+                "[No more lookups are available for this question. Answer now from what you have, "
+                "and say briefly what you couldn't check.]"})
         response = _create(client, config, conversation)
         if response.stop_reason == "refusal":
             return {"reply": "I can't help with that one. Ask me about your home's energy, costs or comfort.", "tools_used": used}
@@ -273,6 +303,8 @@ def answer(messages: list[dict], loaders: Loaders, config: AssistantConfig, hous
             used.append(call.name)
             results.append({"type": "tool_result", "tool_use_id": call.id, "content": content, "is_error": is_error})
         conversation.append({"role": "user", "content": results})
+        if last_round:
+            break
     return {"reply": "That needed more lookups than I can do in one go. Try asking a narrower question.", "tools_used": used}
 
 

@@ -23,6 +23,14 @@ function savedTurns(): Turn[] {
 }
 
 /** Ask-the-assistant button and chat panel. Shows nothing unless the server has the assistant turned on. */
+function failureMessage(status: number, body: { detail?: unknown }): string {
+  if (typeof body.detail === 'string') return body.detail
+  if (status === 202 || status === 408 || status === 504 || status === 524) return 'That answer is taking too long. Please try again.'
+  if (status === 401) return 'Please sign in again to use the assistant.'
+  if (status === 422) return 'That message could not be sent. Try a shorter question.'
+  return 'The assistant could not answer just now. Please try again.'
+}
+
 export function Assistant() {
   const [available, setAvailable] = useState(false)
   const [open, setOpen] = useState(false)
@@ -55,13 +63,18 @@ export function Assistant() {
     const next: Turn[] = [...turns, { role: 'user', content: text }]
     setTurns(next); setDraft(''); setBusy(true); setError('')
     try {
-      const response = await fetch('/api/v1/assistant/chat', {
+      let response = await fetch('/api/v1/assistant/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: next.slice(-20) }),
       })
-      const body = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'The assistant could not answer just now.')
-      setTurns([...next, { role: 'assistant', content: String(body.reply ?? '') }])
+      let body = await response.json().catch(() => ({}))
+      // A long answer carries on in the background; ask for it until it is ready.
+      for (let tries = 0; response.status === 202 && typeof body.job === 'string' && tries < 30; tries++) {
+        response = await fetch(`/api/v1/assistant/chat/${encodeURIComponent(body.job)}`)
+        body = await response.json().catch(() => ({}))
+      }
+      if (!response.ok || response.status === 202) throw new Error(failureMessage(response.status, body))
+      setTurns([...next, { role: 'assistant', content: String(body.reply || "I couldn't find an answer to that.") }])
     } catch (failure) {
       setTurns(turns)
       setDraft(text)

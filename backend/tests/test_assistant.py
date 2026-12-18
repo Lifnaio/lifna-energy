@@ -91,6 +91,40 @@ class AnswerTests(unittest.TestCase):
         result = answer([{"role": "user", "content": "Plan?"}], loaders(), CONFIG, 1, client=client, now=NOW)
         self.assertIn("narrower question", result["reply"])
 
+    def test_asks_for_the_answer_on_the_last_round(self):
+        rounds = [response("tool_use", tool_use("get_plan")) for _ in range(assistant.MAX_TOOL_ROUNDS)]
+        client = FakeClient(*rounds, response("end_turn", text("Here's what I found.")))
+        result = answer([{"role": "user", "content": "Plan?"}], loaders(), CONFIG, 1, client=client, now=NOW)
+        self.assertEqual(result["reply"], "Here's what I found.")
+        last = client.requests[-1]["messages"][-1]["content"]
+        self.assertIn("No more lookups", last[-1]["text"])
+
+    def test_answers_when_out_of_time(self):
+        client = FakeClient(response("tool_use", tool_use("get_plan")), response("end_turn", text("Short answer.")))
+        ticks = []  # the clock jumps past the budget once the first lookup has been asked for
+        original = assistant.time.monotonic
+        assistant.time.monotonic = lambda: assistant.ANSWER_BUDGET_S + 1 if client.requests else ticks.append(1) or 0.0
+        try:
+            result = answer([{"role": "user", "content": "Plan?"}], loaders(), CONFIG, 1, client=client, now=NOW)
+        finally:
+            assistant.time.monotonic = original
+        self.assertEqual(result["reply"], "Short answer.")
+        self.assertIn("No more lookups", client.requests[-1]["messages"][-1]["content"][-1]["text"])
+
+    def test_long_earlier_answers_are_trimmed(self):
+        client = FakeClient(response("end_turn", text("OK")))
+        long_reply = "a" * 5000 + "b" * 5000
+        answer([{"role": "user", "content": "Hi"}, {"role": "assistant", "content": long_reply},
+                {"role": "user", "content": "I export the battery at night"}], loaders(), CONFIG, 1, client=client, now=NOW)
+        sent = client.requests[0]["messages"][1]["content"]
+        self.assertLess(len(sent), 6100)
+        self.assertTrue(sent.startswith("a") and sent.endswith("b"))
+
+    def test_night_export_tool_is_a_read(self):
+        self.assertIn("get_night_export_check", TOOL_NAMES)
+        self.assertNotIn("get_night_export_check", WRITE_TOOLS)
+        self.assertIn("get_night_export_check", assistant.SYSTEM_PROMPT)
+
     def test_off_unless_enabled_with_a_key(self):
         for config in (AssistantConfig(False, "k", "m", "medium", 10), AssistantConfig(True, None, "m", "medium", 10)):
             with self.assertRaises(AssistantUnavailable):
@@ -157,6 +191,66 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(client.get("/api/v1/assistant").status_code, 401)
         self.assertEqual(client.post("/api/v1/plan/adjustments/abc/approve").status_code, 401)
         self.assertEqual(client.get("/api/v1/plan/adjustments").status_code, 401)
+
+
+class ChatEndpointTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from app.db import Base
+        self.temp = tempfile.TemporaryDirectory()
+        engine = create_engine(f"sqlite:///{self.temp.name}/chat.db", connect_args={"check_same_thread": False})
+        Base.metadata.create_all(engine)
+        self.patcher = patch("app.assistant_jobs.SessionLocal", sessionmaker(engine, expire_on_commit=False))
+        self.patcher.start()
+
+    def tearDown(self):
+        self.patcher.stop()
+        self.temp.cleanup()
+
+    def test_slow_answer_comes_back_by_polling(self):
+        import threading
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app import main
+        release = threading.Event()
+
+        def slow_answer(messages, loaders, config, household_id):
+            release.wait(5)
+            return {"reply": f"Answer to {messages[-1]['content']}", "tools_used": []}
+
+        client = TestClient(main.app)
+        with patch("app.main.require_account", return_value=SimpleNamespace(id=4242)), \
+                patch("app.main.assistant_loaders", return_value={}), patch("app.assistant.answer", slow_answer), \
+                patch("app.main.ASSISTANT_WAIT_S", 0.05):
+            first = client.post("/api/v1/assistant/chat", json={"messages": [
+                {"role": "assistant", "content": "x" * 20000}, {"role": "user", "content": "night export?"}]})
+            self.assertEqual(first.status_code, 202)
+            job = first.json()["job"]
+            self.assertEqual(client.get(f"/api/v1/assistant/chat/{job}").status_code, 202)
+            release.set()
+            with patch("app.main.ASSISTANT_WAIT_S", 5):
+                done = client.get(f"/api/v1/assistant/chat/{job}")
+            self.assertEqual(done.status_code, 200)
+            self.assertEqual(done.json()["reply"], "Answer to night export?")
+            self.assertEqual(client.get("/api/v1/assistant/chat/unknown").status_code, 404)
+
+    def test_readable_failure_reaches_the_panel(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app import main
+
+        def busy(*_args):
+            raise AssistantUnavailable("The assistant is busy. Try again in a minute.")
+
+        client = TestClient(main.app)
+        with patch("app.main.require_account", return_value=SimpleNamespace(id=4243)), \
+                patch("app.main.assistant_loaders", return_value={}), patch("app.assistant.answer", busy):
+            failed = client.post("/api/v1/assistant/chat", json={"messages": [{"role": "user", "content": "Hi"}]})
+        self.assertEqual(failed.status_code, 503)
+        self.assertEqual(failed.json()["detail"], "The assistant is busy. Try again in a minute.")
 
 
 if __name__ == "__main__":
