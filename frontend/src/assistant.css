@@ -48,3 +48,10 @@
   .assistant-launcher{bottom:28px;right:28px}
   .assistant-panel{inset:auto 28px 28px auto;width:420px;height:min(78vh,660px);border-radius:20px}
 }
+.plan-adjustments-compact{margin:0 0 12px;font-size:.8rem;color:var(--muted)}
+.plan-adjustments-compact summary{cursor:pointer;padding:4px 0}
+.plan-adjustments-compact ul{list-style:none;margin:4px 0 0;padding:0}
+.plan-adjustments-compact li{padding:6px 0;border-top:1px solid var(--line);color:var(--ink)}
+.plan-adjustments-compact li p{margin:0 0 4px}
+.plan-adjustments-compact .plan-suggestion-actions button{min-height:30px;padding:4px 12px;border:1px solid var(--line);border-radius:var(--lifna-radius-control,10px);background:#fff;font-weight:700;cursor:pointer}
+.plan-suggestions-more{display:block;color:var(--muted);font-size:.74rem;margin-top:6px}
