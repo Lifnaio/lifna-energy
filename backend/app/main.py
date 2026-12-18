@@ -146,6 +146,34 @@ class OnboardingSelection(BaseModel):
     location: OnboardingLocation | None = None
 
 
+TIME = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class HouseholdAnswers(BaseModel):
+    """Optional questions from setup. All can be left out; none of them change the plan or a device."""
+    model_config = {"extra": "forbid"}
+    home_daytime: Literal['usually_home', 'out_weekdays', 'varies'] | None = None
+    out_from: str | None = TIME
+    out_to: str | None = TIME
+    wake_time: str | None = TIME
+    bed_time: str | None = TIME
+    secondary_heat: Literal['none', 'log_burner', 'open_fire', 'other'] | None = None
+    secondary_heat_room: str | None = Field(default=None, max_length=60)
+    secondary_heat_from: str | None = TIME
+    secondary_heat_to: str | None = TIME
+    cold_rooms: str | None = Field(default=None, max_length=200)
+    feels: Literal['cold', 'heat', 'neither'] | None = None
+    showers_per_day: int | None = Field(default=None, ge=0, le=20)
+    baths_per_week: int | None = Field(default=None, ge=0, le=30)
+    hot_water_busy: Literal['morning', 'evening', 'both', 'spread'] | None = None
+    cooling: Literal['none', 'heat_pump', 'air_con', 'would_like'] | None = None
+    thermostats: list[Literal['vaillant', 'meross', 'hive', 'nest', 'tado', 'trvs']] = Field(default_factory=list, max_length=6)
+    thermostats_held_open: bool | None = None
+    devices: list[Literal['ev_charger', 'home_battery', 'solar', 'cylinder']] = Field(default_factory=list, max_length=4)
+    other_devices: str | None = Field(default=None, max_length=120)
+    anything_else: str | None = Field(default=None, max_length=280)
+
+
 class OctopusCredentials(BaseModel):
     account_number: str = Field(min_length=1, max_length=120)
     api_key: str = Field(min_length=1, max_length=512)
@@ -313,6 +341,21 @@ def complete_onboarding(selection: OnboardingSelection, lifna_session: str | Non
             record.value = value
         db.commit()
     return {"complete": True}
+
+
+@app.get("/api/v1/onboarding/household")
+def household_questions(lifna_session: str | None = Cookie(default=None)) -> dict:
+    from . import household_profile
+    account = require_account(lifna_session)
+    return {"answers": household_profile.setup_answers(account.id)}
+
+
+@app.post("/api/v1/onboarding/household")
+def save_household_questions(answers: HouseholdAnswers, lifna_session: str | None = Cookie(default=None)) -> dict:
+    """Save the optional setup questions as household notes for the assistant. Nothing else changes."""
+    from . import household_profile
+    account = require_account(lifna_session)
+    return household_profile.save_setup_answers(account.id, answers.model_dump(exclude_none=True))
 
 
 @app.post("/api/v1/onboarding/reset")

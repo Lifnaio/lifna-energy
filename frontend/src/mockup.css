@@ -145,3 +145,20 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--lifna-prima
 .live-home, .live-costs, .live-heating { display: grid; gap: 20px; }
 .live-home .card, .live-costs .card, .live-heating .card { margin: 0; }
 .live-home h3, .live-costs h3, .live-heating h3 { margin-top: 0; }
+.household-questions { display: grid; gap: 4px; }
+.household-question { display: grid; gap: 8px; margin: 10px 0 0; padding: 14px 0 0; border: 0; border-top: 1px solid var(--lifna-border); min-width: 0; }
+.household-question legend { float: left; width: 100%; padding: 0; color: var(--lifna-text); font-weight: 750; }
+.household-question legend + * { clear: both; }
+.household-question small { color: var(--lifna-muted); margin-top: -4px; }
+.question-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.question-choices button { min-height: 40px; padding: 8px 13px; border: 1px solid var(--lifna-border); border-radius: 999px; background: #fff; color: var(--lifna-text); font: inherit; font-size: .88rem; cursor: pointer; }
+.question-choices button.selected { border: 2px solid var(--lifna-primary); padding: 7px 12px; background: var(--lifna-primary-soft); color: var(--lifna-primary-hover); font-weight: 700; }
+.question-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.question-row label { flex: 1 1 140px; }
+.household-question label:not(.question-check) { display: grid; gap: 5px; color: var(--lifna-text); font-size: .8rem; font-weight: 700; }
+.household-question input:not([type=checkbox]) { min-height: 44px; border: 1px solid #cbd5e1; border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: #fff; font: inherit; width: 100%; box-sizing: border-box; }
+.household-question input:focus { outline: 3px solid rgb(109 40 217 / .25); outline-offset: 2px; border-color: var(--lifna-primary); }
+.question-check { display: flex; gap: 9px; align-items: center; color: var(--lifna-text); font-size: .88rem; }
+.question-check input { width: 18px; height: 18px; accent-color: var(--lifna-primary); }
+.household-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--lifna-border); }
+.household-footer small { color: var(--lifna-muted); }

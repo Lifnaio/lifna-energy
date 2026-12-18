@@ -207,6 +207,122 @@ def remove_note(household_id: int, number: int, sessions=SessionLocal) -> dict:
     return {"removed": removed["text"], "notes": len(current)}
 
 
+# Setup answers -----------------------------------------------------------------
+# Optional questions asked while setting up the home. Each answer becomes a household note with
+# source "setup", so the assistant reads them like its own notes. They change nothing by themselves:
+# the plan and devices only change once the household has approved a suggestion.
+
+SETUP_SOURCE = "setup"
+SECONDARY_HEAT = {"log_burner": "a log burner", "open_fire": "an open fire", "other": "another heat source"}
+THERMOSTATS = {"vaillant": "Vaillant heat pump controls", "meross": "Meross smart thermostats", "hive": "Hive",
+               "nest": "Nest", "tado": "tado", "trvs": "radiator valves (TRVs)"}
+DEVICES = {"ev_charger": "an EV charger", "home_battery": "a home battery", "solar": "solar panels",
+           "cylinder": "a hot water cylinder"}
+
+
+def _clean(text: str | None, limit: int = 200) -> str:
+    return " ".join(str(text or "").split())[:limit].rstrip(" .")
+
+
+def _span(start: str | None, end: str | None) -> str:
+    return f" from {start} to {end}" if start and end else f" from {start}" if start else f" until {end}" if end else ""
+
+
+def _list(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def setup_sentences(answers: dict) -> list[tuple[str, str]]:
+    """(question, note) pairs in the household's terms, leaving out unanswered questions."""
+    a = {k: v for k, v in answers.items() if v not in (None, "", [])}
+    out: list[tuple[str, str]] = []
+    daytime = a.get("home_daytime")
+    if daytime == "usually_home":
+        out.append(("routine", "Someone is usually at home during the day."))
+    elif daytime == "out_weekdays":
+        out.append(("routine", f"The home is usually empty on weekdays{_span(a.get('out_from'), a.get('out_to'))}."))
+    elif daytime == "varies":
+        out.append(("routine", "Who is at home during the day varies from week to week."))
+    if a.get("wake_time") or a.get("bed_time"):
+        parts = [f"get up around {a['wake_time']}" if a.get("wake_time") else "", f"go to bed around {a['bed_time']}" if a.get("bed_time") else ""]
+        out.append(("sleep", f"The household usually {' and '.join(p for p in parts if p)}."))
+    heat = a.get("secondary_heat")
+    if heat == "none":
+        out.append(("secondary_heat", "The home has no log burner or other heat source besides the heat pump."))
+    elif heat in SECONDARY_HEAT:
+        room = _clean(a.get("secondary_heat_room"), 60)
+        room = room[:1].lower() + room[1:] if room[1:2].islower() else room  # "Living room" -> "living room"
+        out.append(("secondary_heat", f"The home has {SECONDARY_HEAT[heat]}{' in the ' + room if room else ''}, usually lit"
+                                      f"{_span(a.get('secondary_heat_from'), a.get('secondary_heat_to')) or ' at times'}."))
+    cold = _clean(a.get("cold_rooms"))
+    if cold:
+        out.append(("cold_rooms", f"Rooms that run cold: {cold}."))
+    feels = {"cold": "Someone in the home feels the cold.", "heat": "Someone in the home feels the heat.",
+             "neither": "Nobody in the home is especially sensitive to cold or heat."}.get(a.get("feels"))
+    if feels:
+        out.append(("feels", feels))
+    water = []
+    if a.get("showers_per_day") is not None:
+        water.append(f"about {a['showers_per_day']} shower{'s' if a['showers_per_day'] != 1 else ''} a day")
+    if a.get("baths_per_week") is not None:
+        water.append(f"about {a['baths_per_week']} bath{'s' if a['baths_per_week'] != 1 else ''} a week")
+    busy = {"morning": "mostly in the morning", "evening": "mostly in the evening", "both": "in the morning and evening",
+            "spread": "spread through the day"}.get(a.get("hot_water_busy"))
+    if water or busy:
+        out.append(("hot_water", f"Hot water use: {_list(water) if water else 'showers and baths'}{', ' + busy if busy else ''}."))
+    cooling = {"none": "The home doesn't use cooling in summer.",
+               "heat_pump": "The heat pump is used for cooling in summer.",
+               "air_con": "The home uses air conditioning or portable coolers in summer.",
+               "would_like": "The household would like cooling in summer but doesn't use it yet."}.get(a.get("cooling"))
+    if cooling:
+        out.append(("cooling", cooling))
+    stats = [THERMOSTATS[t] for t in a.get("thermostats", []) if t in THERMOSTATS]
+    if stats:
+        out.append(("thermostats", f"Thermostats and controls in the home: {_list(stats)}."))
+    if a.get("thermostats_held_open") is True:
+        out.append(("thermostats_held_open", "Some thermostats are left at a high setpoint so their valves stay open."))
+    devices = [DEVICES[d] for d in a.get("devices", []) if d in DEVICES]
+    other = _clean(a.get("other_devices"), 120)
+    if devices or other:
+        out.append(("devices", f"Other energy devices: {_list(devices + ([other] if other else []))}."))
+    extra = _clean(a.get("anything_else"), MAX_NOTE_CHARS - 20)
+    if extra:
+        out.append(("anything_else", f"{extra}."))
+    return out
+
+
+def _setup_key(household_id: int) -> str:
+    return f"household_setup:{household_id}"
+
+
+def setup_answers(household_id: int, sessions=SessionLocal) -> dict:
+    with sessions() as db:
+        record = db.get(SettingRecord, _setup_key(household_id))
+        try:
+            value = json.loads(record.value) if record else {}
+        except ValueError:
+            value = {}
+    return value if isinstance(value, dict) else {}
+
+
+def save_setup_answers(household_id: int, answers: dict, now: datetime | None = None, sessions=SessionLocal) -> dict:
+    """Replace earlier setup notes with these answers. Notes from chat are kept."""
+    stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="minutes")
+    setup = [{"text": text, "saved_at": stamp, "source": SETUP_SOURCE, "question": question}
+             for question, text in setup_sentences(answers)]
+    chat = [n for n in notes(household_id, sessions) if n.get("source") != SETUP_SOURCE]
+    keep = MAX_NOTES - len(setup)
+    _write_notes(household_id, setup + (chat[-keep:] if keep > 0 else []), sessions)
+    with sessions() as db:
+        record = db.get(SettingRecord, _setup_key(household_id))
+        if record is None:
+            db.add(SettingRecord(key=_setup_key(household_id), value=json.dumps(answers)))
+        else:
+            record.value = json.dumps(answers)
+        db.commit()
+    return {"saved": len(setup), "notes": [n["text"] for n in setup]}
+
+
 # The profile -------------------------------------------------------------------
 
 def build(household_id: int, weather_source, now: datetime | None = None, sessions=SessionLocal) -> dict:
