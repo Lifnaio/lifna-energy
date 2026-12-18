@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { readData } from './routing'
+import { AdvancedSettings, HeatPumpPerformance, PlanDecisions, PlanSummary, type V2Plan } from './OptimiserPanels'
 import './plan.css'
 
 // Comfort target and the practice-mode plan, on the Comfort page.
@@ -19,6 +20,7 @@ type Slot = {
   import_pence: number | null; outdoor_c: number | null; solar_kwh: number; load_kwh: number
   battery: { mode: string; target_pct: number | null; soc_pct: number | null }
   heating: { action: string; setpoint_c: number | null }; hot_water: boolean; cost_gbp: number; reasons: string[]
+  reliable?: boolean; price_source?: string; ev_kwh?: number; room_c?: number
 }
 export type Plan = { available: false; message: string } | {
   available: true; mode: 'practice'; generated_at: string; season: 'heating' | 'cooling' | 'off'; season_reason: string
@@ -29,7 +31,7 @@ export type Plan = { available: false; message: string } | {
   house_model: { kwh_per_degree_day: number; source: string; days_used: number }
   notes: string[]; message: string; settings_saved?: boolean
   control?: { battery: 'live' | 'practice'; reason: string | null }
-}
+} & Partial<Omit<V2Plan, 'summary'>>
 type Command = { id: string; action: string; params: any; state: string; reason: string; created_at: string; finished_at: string | null; detail: string | null }
 export type Control = {
   live_commands_allowed: boolean; battery_enabled: boolean; paused: boolean; pause_reason: string | null; snapshot_taken_at: string | null
@@ -182,22 +184,42 @@ export function ComfortTargets({ onSaved }: { onSaved?: () => void }) {
   </section>
 }
 
-const LEVEL_LABEL: Record<string, string> = { cheap: 'Cheap', standard: 'Standard', peak: 'Peak', unknown: 'No price' }
-const BATTERY_LABEL: Record<string, string> = { charge: 'Charge', cover: 'Run house', export: 'Export', none: '—' }
-const HEAT_LABEL: Record<string, string> = { preheat: 'Pre-heat', hold: 'Hold', coast: 'Coast', precool: 'Pre-cool', setback: 'Night', off: 'Off' }
+const BATTERY_LABEL: Record<string, string> = { charge: 'Charge', hold: 'Hold', cover: 'Run house', export: 'Export', none: '—' }
+const HEAT_LABEL: Record<string, string> = { preheat: 'Pre-heat', hold: 'Hold', coast: 'Coast', precool: 'Pre-cool', setback: 'Night', off: 'Off', event: 'Coast' }
+
+function priceClass(s: Slot) {
+  if (s.event) return `level-${s.event}`
+  if (s.level === 'cheap' && s.reliable === false) return 'level-opportunistic'
+  return `level-${s.level}`
+}
 
 function Timeline({ slots }: { slots: Slot[] }) {
-  const rows: [string, (s: Slot) => [string, string]][] = [
-    ['Price', s => [`level-${s.event ?? s.level}`, s.import_pence === null ? 'No price' : `${s.import_pence.toFixed(1)}p`]],
+  const maxSolar = Math.max(0.01, ...slots.map(s => s.solar_kwh))
+  const heatClass = (s: Slot) => s.heating.action === 'hold' && s.heating.setpoint_c !== null ? 'heat-hold' : `heat-${s.heating.action}`
+  const rows: [string, (s: Slot) => [string, string, object?]][] = [
+    ['Price', s => [priceClass(s), s.import_pence === null ? 'No price' : `${s.import_pence.toFixed(1)}p${s.reliable === false ? ' (smart-charge slot, may move)' : ''}`]],
     ['Battery', s => [`battery-${s.battery.mode}`, BATTERY_LABEL[s.battery.mode] ?? s.battery.mode]],
-    ['Rooms', s => [`heat-${s.heating.action}`, `${HEAT_LABEL[s.heating.action] ?? s.heating.action}${s.heating.setpoint_c !== null ? ` ${s.heating.setpoint_c.toFixed(1)}°` : ''}`]],
+    ['Charge', s => ['soc', s.battery.soc_pct === null ? '—' : `${s.battery.soc_pct}%`, { '--soc': `${s.battery.soc_pct ?? 0}%` }]],
+    ['Heating', s => [heatClass(s), `${HEAT_LABEL[s.heating.action] ?? s.heating.action}${s.heating.setpoint_c !== null ? ` ${s.heating.setpoint_c.toFixed(1)}°` : ''}`]],
     ['Hot water', s => [s.hot_water ? 'hot-water-on' : 'hot-water-off', s.hot_water ? 'Heat' : '']],
+    ['EV', s => [(s.ev_kwh ?? 0) > 0 ? 'ev-on' : 'ev-off', (s.ev_kwh ?? 0) > 0 ? `${s.ev_kwh?.toFixed(1)} kWh` : '']],
+    ['Solar', s => ['solar', `${s.solar_kwh.toFixed(2)} kWh`, { opacity: 0.12 + 0.88 * (s.solar_kwh / maxSolar) }]],
   ]
-  return <div className="plan-timeline" role="img" aria-label="Next 24 hours: price, battery, rooms and hot water per half-hour">
-    {rows.map(([label, cell]) => <div className="timeline-row" key={label}><span className="timeline-label">{label}</span>
-      <div className="timeline-cells">{slots.map(slot => { const [css, title] = cell(slot); return <i key={slot.start} className={css} title={`${clock(slot.start)} ${title}`} /> })}</div></div>)}
+  const shown = rows.filter(([label]) => label !== 'Charge' || slots.some(s => s.battery.soc_pct !== null))
+    .filter(([label]) => label !== 'EV' || slots.some(s => (s.ev_kwh ?? 0) > 0))
+    .filter(([label]) => label !== 'Solar' || slots.some(s => s.solar_kwh > 0))
+  const step = slots.length > 48 ? 16 : 8
+  const hours = slots.length / 2
+  return <div className="plan-timeline" role="img" style={{ '--slots': slots.length } as CSSProperties}
+    aria-label={`Next ${hours} hours: price, battery, heating, hot water, EV and solar per half-hour`}>
+    {shown.map(([label, cell]) => <div className="timeline-row" key={label}><span className="timeline-label">{label}</span>
+      <div className="timeline-cells">{slots.map(slot => { const [css, title, style] = cell(slot); return <i key={slot.start} className={css} style={style as CSSProperties} title={`${clock(slot.start)} ${title}`} /> })}</div></div>)}
     <div className="timeline-row"><span className="timeline-label" />
-      <div className="timeline-axis">{slots.filter((_, i) => i % 8 === 0).map(slot => <span key={slot.start}>{clock(slot.start)}</span>)}</div></div>
+      <div className="timeline-axis" style={{ gridTemplateColumns: `repeat(${Math.ceil(slots.length / step)}, 1fr)` }}>{slots.filter((_, i) => i % step === 0).map(slot => <span key={slot.start}>{clock(slot.start)}</span>)}</div></div>
+    <ul className="timeline-key" aria-hidden="true">
+      <li><i className="level-cheap" />Cheap</li><li><i className="level-opportunistic" />Smart-charge slot</li><li><i className="battery-charge" />Charge</li>
+      <li><i className="battery-cover" />Battery runs house</li><li><i className="heat-preheat" />Pre-heat</li><li><i className="heat-coast" />Coast</li><li><i className="hot-water-on" />Hot water</li>
+    </ul>
   </div>
 }
 
@@ -213,15 +235,18 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
   if (!plan) return <section className="card" role="status">Working out the plan for the next 24 hours…</section>
   if (!plan.available) return <section className="card practice-plan"><h3>Plan for the next 24 hours</h3><p>{plan.message}</p></section>
   const { summary } = plan
+  const v2 = plan.engine === 'v2'
+  const hours = Math.round(plan.slots.length / 2)
   return <section className="card practice-plan" aria-labelledby="practice-plan-heading">
-    <div className="plan-heading"><h3 id="practice-plan-heading">Plan for the next 24 hours</h3>{plan.control?.battery === 'live' ? <span className="practice-pill live">Battery control on</span> : <span className="practice-pill">Practice mode</span>}</div>
+    <div className="plan-heading"><h3 id="practice-plan-heading">Plan for the next {hours || 24} hours</h3>{plan.control?.battery === 'live' ? <span className="practice-pill live">Battery control on</span> : <span className="practice-pill">Practice mode</span>}</div>
     <p className="muted">{plan.message}</p>
     {!plan.settings_saved && <p className="plan-hint">Using a 20.5° target until you save your own above.</p>}
-    <div className="plan-totals">
+    {v2 && <PlanSummary plan={plan as unknown as V2Plan} />}
+    {!v2 && <div className="plan-totals">
       <div><span>Expected cost</span><strong>{money(summary.cost_gbp)}</strong><small>{summary.import_kwh.toFixed(1)} kWh from the grid</small></div>
       <div><span>Without planning</span><strong>{money(summary.baseline_gbp)}</strong><small>{summary.baseline}</small></div>
       <div className={summary.saving_gbp > 0 ? 'saving' : ''}><span>Saving</span><strong>{money(summary.saving_gbp)}</strong><small>Estimate for the next 24 hours</small></div>
-    </div>
+    </div>}
     <p className="plan-season"><b>{plan.season === 'off' ? 'No heating or cooling needed.' : plan.season === 'cooling' ? 'Cooling.' : 'Heating.'}</b> {plan.season_reason}
       {plan.comfort && ` Rooms are ${plan.comfort.room_c.toFixed(1)}° now, ${plan.comfort.state === 'comfortable' ? 'within' : plan.comfort.state === 'cool' ? 'below' : 'above'} your ${plan.comfort.target_c.toFixed(1)}° ± ${plan.comfort.band_c}° band.`}</p>
     <h4>What it would do</h4>
@@ -231,6 +256,7 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
       {!plan.highlights.length && <li className="plan-action"><div><b>Nothing to change.</b><p>Hold the target and run the house from the battery when it has charge.</p></div></li>}
     </ol>
     <Timeline slots={plan.slots} />
+    {v2 && <PlanDecisions plan={plan as unknown as V2Plan} />}
     <details className="plan-more"><summary>What it would send ({plan.would_send.length}), not sent in practice mode</summary>
       <ul className="would-send">{plan.would_send.map(command => <li key={command.summary}>{command.summary} <span className="sim-tag">Not sent</span></li>)}</ul>
     </details>
@@ -243,7 +269,9 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
           <td>{slot.reasons.join(' ')}</td></tr>)}</tbody></table></div>
     </details>
     {plan.notes.length > 0 && <ul className="plan-notes">{plan.notes.map(note => <li key={note}>{note}</li>)}</ul>}
-    <small>House model: {plan.house_model.kwh_per_degree_day.toFixed(1)} kWh of heat pump electricity per degree day, {plan.house_model.source === 'measured' ? `learnt from ${plan.house_model.days_used} days of Vaillant readings` : 'a typical figure for now'}. Planned {clock(plan.generated_at)}; updates every half-hour.</small>
+    {v2 && <p className="plan-baseline"><small>Compared with: {summary.baseline} Both use the same forecasts and starting battery charge.</small></p>}
+    {v2 && (plan as any).house_model?.heat_loss_w_per_k != null ? <small>House model: heat loss about {(plan as any).house_model.heat_loss_w_per_k} W/K ({(plan as any).house_model.source}), cools with a time constant of about {Math.round((plan as any).house_model.time_constant_h)} hours ({(plan as any).house_model.sources?.building_kwh_per_k === 'learned' ? 'learned' : 'from the thermal mass you chose'}). Planned {clock(plan.generated_at)}; updates every half-hour and when Octopus changes a slot.</small> :
+    <small>House model: {plan.house_model.kwh_per_degree_day.toFixed(1)} kWh of heat pump electricity per degree day, {plan.house_model.source === 'measured' ? `learnt from ${plan.house_model.days_used} days of Vaillant readings` : 'a typical figure for now'}. Planned {clock(plan.generated_at)}; updates every half-hour.</small>}
   </section>
 }
 
@@ -313,5 +341,5 @@ export function BatteryControl({ onChanged }: { onChanged?: () => void }) {
 export function ComfortPlanner() {
   const [refresh, setRefresh] = useState(0)
   const bump = () => setRefresh(value => value + 1)
-  return <><ComfortTargets onSaved={bump} /><PracticePlan refresh={refresh} /><BatteryControl onChanged={bump} /></>
+  return <><ComfortTargets onSaved={bump} /><PracticePlan refresh={refresh} /><AdvancedSettings onSaved={bump} /><HeatPumpPerformance /><BatteryControl onChanged={bump} /></>
 }

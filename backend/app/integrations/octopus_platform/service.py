@@ -257,6 +257,39 @@ def sync_meter(household,owner,window=None):
     publish_plan(household,'tariff_or_readings_updated')
     return {'readings':read_count,'rate_failures':rate_failures,**export_result}
 
+EVENT_KINDS={'TURN_DOWN':'saving_session','TURN_UP':'happy_hour','WEEKEND_HAPPY_HOUR':'happy_hour'}
+EVENTS_EVERY=timedelta(minutes=30)
+
+def sync_events(store,gql,account,now=None):
+    """Joined Octoplus events (Saving Sessions, Power Downs, Happy Hours) for the planner. Failures keep what's stored."""
+    from .queries import SAVING_SESSIONS
+    now=now or datetime.now(timezone.utc)
+    previous=store.get('octopus_events',default={}) or {}
+    try:
+        if previous.get('checked_at') and now-instant(previous['checked_at'])<EVENTS_EVERY: return previous
+    except (TypeError,ValueError): pass
+    try:
+        data,errors=gql.query(SAVING_SESSIONS,{'account':account})
+    except ProviderError as error:
+        if error.code=='rate_limited': raise
+        return previous
+    account_data=((data or {}).get('savingSessions') or {}).get('account')
+    if errors or not isinstance(account_data,dict):
+        store.put('octopus_events',{**previous,'checked_at':utc(now),'state':'unavailable'});return previous
+    events=[]
+    for row in account_data.get('joinedEvents') or []:
+        kind=EVENT_KINDS.get((row or {}).get('eventType'))
+        try: begin,finish=instant(row['startAt']),instant(row['endAt'])
+        except (KeyError,TypeError,ValueError): continue
+        if not kind or finish<=begin or finish<=now-timedelta(days=1) or finish-begin>timedelta(hours=6): continue
+        events.append({'kind':kind,'start':utc(begin),'end':utc(finish),'source':'octopus','id':str(row.get('eventId') or '')})
+    value={'state':'available','checked_at':utc(now),'joined_campaign':bool(account_data.get('hasJoinedCampaign')),
+           'events':sorted(events,key=lambda e:e['start'])}
+    store.put('octopus_events',value)
+    if [e['start'] for e in previous.get('events') or []]!=[e['start'] for e in value['events']]:
+        store.put('replan',{'reason':'octopus_events_changed','at':utc(now)})
+    return value
+
 def sync_dispatch(household,owner):
     saved,transport,gql=clients(household);store=Store(household)
     data,errors=gql.query(DEVICES,{'account':saved['account_number']})
@@ -281,6 +314,8 @@ def sync_dispatch(household,owner):
     if previous.get('slots')!=slots:
         store.put('dispatch_snapshot',snapshot,key=utc(now))
         publish_plan(household,'dispatch_changed')
+        # Ask the comfort planner to re-plan now rather than at the next half-hour.
+        store.put('replan',{'reason':'dispatch_changed','at':utc(now)})
 
 def sync_completed_dispatches(store,gql,account):
     """Keep the smart-charge slots Octopus reports as run. Failures leave stored slots as they are."""
@@ -378,7 +413,13 @@ def run_job(household,kind):
         elif kind=='history':
             from .history import run_batch
             run_batch(household,owner)
-        else: sync_dispatch(household,owner)
+        else:
+            sync_dispatch(household,owner)
+            try:
+                saved,_,gql=clients(household)
+                sync_events(Store(household),gql,saved['account_number'])
+            except Exception:  # noqa: BLE001 - events are optional; dispatch results stand
+                logger.warning('Octopus events for household %s could not be read',household)
         delay=60 if kind=='telemetry' else 5 if kind=='history' else max(15,store.get('config',default={}).get('sync_minutes',60))*60 if kind=='meter' else 180
     except Exception as error:
         failed=True

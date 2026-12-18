@@ -1,6 +1,7 @@
 from functools import lru_cache
 from urllib.parse import urlsplit
 from pathlib import Path
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/lifna_energy.db"
     timezone: str = "Europe/London"
     allow_live_commands: bool = False
+    # The v2 optimiser plans in practice mode; its battery decisions go live only when this is also true.
+    optimiser_v2_live_commands: bool = Field(default=False, validation_alias=AliasChoices('OPTIMISER_V2_LIVE', 'OPTIMISER_V2_LIVE_COMMANDS'))
     config_path: Path | None = None
     weather_latitude: float | None = None
     weather_longitude: float | None = None

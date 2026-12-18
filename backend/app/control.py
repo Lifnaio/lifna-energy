@@ -20,7 +20,9 @@ of the inverter's settings so they can be restored with one tap.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -28,6 +30,7 @@ from .config import get_settings
 from .db import SessionLocal, SettingRecord
 from .domain.planner import LONDON
 
+logger = logging.getLogger(__name__)
 DEVICE = "givenergy:battery"
 AGENT_FRESH = timedelta(minutes=5)
 BATTERY_FRESH = timedelta(minutes=10)
@@ -139,11 +142,14 @@ def desired(plan: dict, now: datetime) -> list[dict]:
 
 
 def queue(household_id: int, action: str, params: dict, *, key: str, expires_at: str, not_before: str | None = None,
-          reason: str = "", now: datetime | None = None, sessions=SessionLocal) -> dict | None:
-    """Write a command before it is sent. Returns None when the same command already exists."""
+          reason: str = "", now: datetime | None = None, plan_id: str | None = None, sessions=SessionLocal) -> dict | None:
+    """Write a command before it is sent. Returns None when the same command already exists (idempotent)."""
     now = now or _now()
     existing = {c["key"]: c for c in reversed(commands(household_id, sessions))}
     if key in existing and existing[key]["state"] in ("queued", "sent", "acknowledged", "not_confirmed"):
+        if plan_id and existing[key]["state"] == "queued" and existing[key].get("plan_id") != plan_id:
+            # The same command is still wanted by the newer plan: carry it over rather than queue it twice.
+            _put_command(household_id, {**existing[key], "plan_id": plan_id}, sessions)
         return None
     if action == "set_charge_slot":
         # A newer charge slot replaces one that has not gone out yet.
@@ -156,6 +162,7 @@ def queue(household_id: int, action: str, params: dict, *, key: str, expires_at:
             # What the inverter should still be set to; if it isn't, someone changed it outside lifnaEnergy.
             params = {**params, "expect_current": {k: last["params"][k] for k in ("start", "finish", "target_pct")}}
     command = {"id": uuid.uuid4().hex, "key": key, "device": DEVICE, "action": action, "params": params, "state": "queued",
+               "plan_id": plan_id,
                "reason": reason, "created_at": now.isoformat(), "not_before": not_before or now.isoformat(),
                "expires_at": expires_at, "sent_at": None, "finished_at": None, "detail": None, "readback": None}
     _put_command(household_id, command, sessions)
@@ -176,17 +183,54 @@ def _prune(household_id: int, sessions=SessionLocal) -> None:
         db.commit()
 
 
+def live_engine(plan: dict) -> str:
+    """Which planner's battery decisions may go live. New optimiser behaviour needs OPTIMISER_V2_LIVE=true."""
+    if plan.get("engine") == "v2" and get_settings().optimiser_v2_live_commands:
+        return "v2"
+    return "legacy"
+
+
+def _plan_id(items: list[dict]) -> str:
+    return hashlib.sha1("|".join(sorted(i["key"] for i in items)).encode()).hexdigest()[:12]
+
+
+def last_dispatch_note(household_id: int, sessions=SessionLocal) -> str | None:
+    return load(household_id, sessions).get("dispatch_note")
+
+
 def sync_battery(household_id: int, plan: dict, now: datetime | None = None, sessions=SessionLocal) -> list[dict]:
-    """Queue the battery commands the plan needs, if the gate is open. Returns the new commands."""
+    """Queue the battery commands the plan needs, if the gate is open and the plan passed validation.
+
+    A plan with blocking validation errors is never dispatched: the commands already queued from the last valid
+    plan stay as they are. Commands queued for an older plan that the new plan no longer wants are superseded
+    before they can be sent.
+    """
     now = now or _now()
     if not gate(household_id, now, sessions)["open"]:
         return []
+    state = load(household_id, sessions)
+    validation = plan.get("validation")
+    if validation is not None and not validation.get("eligible", False):
+        first = next((f["message"] for f in validation.get("findings", []) if f["severity"] == "blocking"), "validation failed")
+        state["dispatch_note"] = f"Plan not dispatched: {first} The last valid battery settings stay in place."
+        save(household_id, state, sessions)
+        logger.warning("plan for household %s not dispatched: %s", household_id, first)
+        return []
+    items = desired(plan, now)
+    plan_id = _plan_id(items)
+    state["current_plan_id"], state["dispatch_note"] = plan_id, None
+    save(household_id, state, sessions)
     created = []
-    for item in desired(plan, now):
+    for item in items:
         command = queue(household_id, item["action"], item["params"], key=item["key"], expires_at=item["expires_at"],
-                        not_before=item["not_before"], reason=item["reason"], now=now, sessions=sessions)
+                        not_before=item["not_before"], reason=item["reason"], now=now, plan_id=plan_id, sessions=sessions)
         if command:
             created.append(command)
+    wanted = {i["key"] for i in items}
+    for command in commands(household_id, sessions):
+        if command["state"] == "queued" and command["action"] != "restore_snapshot" and command["key"] not in wanted:
+            _put_command(household_id, {**command, "state": "superseded", "finished_at": now.isoformat(),
+                                        "detail": "Replaced by a newer plan."}, sessions)
     return created
 
 
@@ -215,6 +259,11 @@ def due(household_id: int, now: datetime | None = None, sessions=SessionLocal) -
             _put_command(household_id, {**command, "state": "expired", "finished_at": now.isoformat()}, sessions)
             continue
         if datetime.fromisoformat(command["not_before"]) > now:
+            continue
+        current_plan = load(household_id, sessions).get("current_plan_id")
+        if command.get("plan_id") and current_plan and command["plan_id"] != current_plan:
+            _put_command(household_id, {**command, "state": "superseded", "finished_at": now.isoformat(),
+                                        "detail": "The plan changed before this was sent."}, sessions)
             continue
         allowed = open_now or (command["action"] == "restore_snapshot" and get_settings().allow_live_commands)
         if not allowed:

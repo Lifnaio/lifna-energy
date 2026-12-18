@@ -135,3 +135,46 @@
   .time-range input { flex: 1 1 0; width: auto; }
   .app-shell .segmented.setting-segmented button { padding: 0 6px; }
 }
+/* Whole-house optimiser: summary tiles, a timeline that fits any width, explanations and heat pump performance. */
+.plan-timeline { overflow-x: visible; }
+.timeline-row { min-width: 0; grid-template-columns: 64px minmax(0, 1fr); }
+.timeline-cells { grid-template-columns: repeat(var(--slots, 48), minmax(0, 1fr)); gap: 0; height: 16px; border-radius: 4px; overflow: hidden; }
+.timeline-cells i { border-radius: 0; box-shadow: inset -1px 0 0 rgba(255, 255, 255, .55); min-width: 0; }
+.timeline-axis { min-width: 0; overflow: hidden; white-space: nowrap; }
+.timeline-axis span { overflow: hidden; text-overflow: clip; }
+.level-opportunistic { background: repeating-linear-gradient(135deg, #34d399 0 3px, #a7f3d0 3px 6px) !important; }
+.level-unknown { background: #e2e8f0 !important; }
+.battery-hold { background: #a5b4fc !important; }
+.battery-none { background: #f1f5f9 !important; }
+.timeline-cells i.soc { background: linear-gradient(to top, #6366f1 var(--soc), #eef2ff var(--soc)) !important; }
+.timeline-cells i.solar { background: #facc15 !important; }
+.ev-on { background: #0ea5e9 !important; }
+.heat-event { background: #bfdbfe !important; }
+.heat-off { background: #f1f5f9 !important; }
+.timeline-key { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; padding: 0; margin: 6px 0 0; color: var(--lifna-muted, #64748b); font-size: .72rem; }
+.timeline-key li { display: flex; align-items: center; gap: 4px; }
+.timeline-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.plan-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; margin: 12px 0; }
+.plan-tile { display: grid; align-content: start; gap: 2px; padding: 10px 12px; border-radius: 14px; background: #f8fafc; min-width: 0; }
+.plan-tile span { color: var(--lifna-muted, #64748b); font-size: .72rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.plan-tile strong { font-size: 1.3rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.plan-tile small { color: var(--lifna-muted, #64748b); font-size: .76rem; line-height: 1.35; overflow-wrap: anywhere; }
+.plan-tile.good { background: #ecfdf5; }
+.plan-tile.good strong { color: #047857; }
+.plan-tile.warn { background: #fff7ed; }
+.plan-tile.warn strong { color: #c2410c; }
+.plan-decisions { margin: 0 0 12px; padding-left: 18px; line-height: 1.45; font-size: .9rem; }
+.plan-decisions li { margin: 4px 0; }
+.plan-findings { list-style: none; padding: 0; margin: 0 0 8px; font-size: .86rem; display: grid; gap: 4px; }
+.plan-findings b { margin-right: 4px; }
+.finding-blocking b { color: #b91c1c; }
+.finding-warning b { color: #c2410c; }
+.plan-baseline { margin: 6px 0; color: var(--lifna-muted, #64748b); }
+.hp-performance { margin-bottom: 18px; }
+.hp-trend { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: end; height: 90px; margin: 8px 0; }
+.hp-trend div { display: grid; grid-template-rows: 1fr auto; height: 100%; align-items: end; text-align: center; min-width: 0; }
+.hp-trend i { display: block; background: #a78bfa; border-radius: 4px 4px 0 0; min-height: 2px; }
+.hp-trend small { color: var(--lifna-muted, #64748b); font-size: .72rem; }
+.advanced-settings { margin-bottom: 18px; }
+.advanced-settings form { display: grid; gap: 8px; }
+.practice-plan, .hp-performance, .advanced-settings { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }

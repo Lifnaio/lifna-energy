@@ -56,6 +56,7 @@ Cloud reaches the app over IPv6 on `$PORT`, so keep `--host ::`.
 | `SECURE_COOKIES` | `true` |
 | `DEMO_MODE` | `false` for real accounts, `true` for the fictional demo |
 | `ALLOW_LIVE_COMMANDS` | `false`. Set `true` only when you want battery control available; it still needs the switch on the Comfort page (see [automation](automation.md)). |
+| `OPTIMISER_V2_LIVE` | `false`. Battery control keeps using the previous planner's decisions until this is `true`; the new optimiser always plans in practice mode. |
 | `WEB_CONCURRENCY` | `1` |
 | `ALLOW_REGISTRATION` | Leave unset: only the first account can register. Set `true` to let more households sign up. |
 | `TIMEZONE` | `Europe/London` (default) |
