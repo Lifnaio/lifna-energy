@@ -12,7 +12,7 @@ it('saves a key without showing it again and explains refusals', async () => {
     if (init?.method === 'PUT') return { ok: false, json: async () => ({ detail: 'The Met Office did not accept this API key.' }) }
     return { ok: true, json: async () => ({ configured: false, connected: false, message: 'Add a key' }) }
   }))
-  const host = document.createElement('div'), root = createRoot(host)
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
   await act(async () => root.render(<MetOfficeSettings />))
   expect(host.textContent).toContain('Global Spot')
   const input = host.querySelector('input[type=password]') as HTMLInputElement
@@ -22,5 +22,6 @@ it('saves a key without showing it again and explains refusals', async () => {
   expect(calls.at(-1)).toEqual(['/api/v1/integrations/met-office', 'PUT'])
   expect(host.textContent).toContain('did not accept this API key')
   await act(async () => root.unmount())
+  host.remove()
   vi.unstubAllGlobals()
 })
