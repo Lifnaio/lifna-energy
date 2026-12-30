@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { readData, RouteLink } from './routing'
 import './comfort.css'
+import { Badge, Icon, iconFor } from './ui'
 
 // Top of the Home page: "am I comfortable, and what is it costing me?", then
 // advisory suggestions built from the household's own readings and prices.
@@ -18,7 +19,6 @@ export type Advice = {
 const money = (value?: number | null) => value == null ? '—' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value)
 const STATE_LABEL = { comfortable: 'Comfortable', cool: 'A little cool', warm: 'Warmer than needed', unknown: 'No room reading' } as const
 const PRICE_LABEL = { cheap: 'Cheap rate', standard: 'Standard rate', peak: 'Peak rate' } as const
-const ICON: Record<string, string> = { battery: '🔋', heating: '♨', solar: '☀', comfort: '⌂', octopus: '★' }
 
 export function ComfortTile({ comfort }: { comfort: Advice['comfort'] }) {
   const known = typeof comfort.temperature_c === 'number'
@@ -57,9 +57,9 @@ export function Suggestions({ items, advisory }: { items: Suggestion[]; advisory
   const shown = showAll ? items : items.slice(0, 3)
   const total = items.reduce((sum, item) => sum + (item.saving_gbp ?? 0), 0)
   return <section className="card suggestions-card" aria-labelledby="suggestions-heading">
-    <div className="suggestions-heading"><h3 id="suggestions-heading">Suggestions</h3>{total > 0 && <span className="saving-pill">Worth about {money(total)} a day</span>}</div>
+    <div className="suggestions-heading"><h3 id="suggestions-heading">Suggestions</h3>{total > 0 && <Badge tone="success">Worth about {money(total)} a day</Badge>}</div>
     <ol className="suggestion-list">{shown.map(item => <li key={item.id} className={`advice-item category-${item.category}`}>
-      <span className="suggestion-icon" aria-hidden="true">{ICON[item.category] ?? '•'}</span>
+      <span className="suggestion-icon" aria-hidden="true"><Icon name={iconFor(item.category)} /></span>
       <div><b>{item.title}</b><p>{item.detail}</p>
         <small>{item.when && <span>{item.when}</span>}{item.saving_gbp ? <span>Saves ~{money(item.saving_gbp)}/day</span> : null}{item.url && <a href={item.url} target="_blank" rel="noreferrer">Learn more ↗</a>}</small></div>
     </li>)}</ol>

@@ -35,9 +35,9 @@ type NodeKey = 'solar' | 'battery' | 'grid' | 'home'
 type Node = { x: number; y: number; label: string; colour: string }
 const NODES: Record<NodeKey, Node> = {
   solar: { x: 200, y: 38, label: 'Solar', colour: '#f59e0b' },
-  grid: { x: 58, y: 140, label: 'Grid', colour: '#64748b' },
+  grid: { x: 58, y: 140, label: 'Grid', colour: 'var(--muted)' },
   battery: { x: 342, y: 140, label: 'Battery', colour: '#6366f1' },
-  home: { x: 200, y: 140, label: 'Home', colour: '#7c3aed' },
+  home: { x: 200, y: 140, label: 'Home', colour: 'var(--chart-accent)' },
 }
 const NODE_R = 30
 
@@ -57,7 +57,7 @@ function Flow({ from, watts, towardHome }: { from: Exclude<NodeKey, 'home'>; wat
   // Faster dots for more power: 0.6 s at 5 kW and above, 2.4 s near zero.
   const speed = active ? Math.max(.6, 2.4 - Math.abs(watts!) / 5000 * 1.8) : 0
   return <g className={active ? 'energy-flow-line active' : 'energy-flow-line'}>
-    <path d={d} stroke={active ? a.colour : '#e2e8f0'} strokeOpacity={active ? .25 : 1} strokeWidth="4" strokeLinecap="round" fill="none" />
+    <path d={d} stroke={active ? a.colour : 'var(--line)'} strokeOpacity={active ? .25 : 1} strokeWidth="4" strokeLinecap="round" fill="none" />
     {active && <path d={d} className="flow-dots" stroke={a.colour} strokeWidth="5" strokeLinecap="round" fill="none"
       strokeDasharray="0.1 18" style={{ animationDuration: `${speed}s` }} />}
   </g>
@@ -76,7 +76,7 @@ export function EnergyFlow({ values }: { values: Record<string, number> }) {
   const node = (key: NodeKey, value: string, status?: string) => {
     const n = NODES[key]
     return <g key={key} className={`flow-node node-${key}`}>
-      <circle cx={n.x} cy={n.y} r={NODE_R} fill="#fff" stroke={key === 'home' ? n.colour : '#e2e8f0'} strokeWidth={key === 'home' ? 2.5 : 1.5} />
+      <circle cx={n.x} cy={n.y} r={NODE_R} fill="var(--surface)" stroke={key === 'home' ? n.colour : 'var(--line)'} strokeWidth={key === 'home' ? 2.5 : 1.5} />
       {key === 'battery' ? <g transform={`translate(${n.x - 9},${n.y - 15})`}>
         <rect x="5" y="0" width="8" height="3" rx="1" fill="#94a3b8" />
         <rect x="0" y="3" width="18" height="27" rx="4" fill="none" stroke="#94a3b8" strokeWidth="2" />
@@ -154,9 +154,9 @@ export type DayData = { date: string; from: string; to: string; available: boole
 
 const SERIES = [
   { key: 'solar_power_w', label: 'Solar', colour: '#d97706' },
-  { key: 'home_power_w', label: 'Home use', colour: '#0f766e' },
+  { key: 'home_power_w', label: 'Home use', colour: 'var(--chart-home)' },
   { key: 'grid_power_w', label: 'Grid (+ import, − export)', colour: '#dc2626' },
-  { key: 'battery_power_w', label: 'Battery (+ discharge, − charge)', colour: '#4f46e5' },
+  { key: 'battery_power_w', label: 'Battery (+ discharge, − charge)', colour: 'var(--chart-battery)' },
   { key: 'battery_soc_pct', label: 'Battery charge %', colour: '#94a3b8' },
 ] as const
 type SeriesKey = typeof SERIES[number]['key']
@@ -204,15 +204,15 @@ export function DayEnergyView({ data, onDay, today }: { data: DayData; onDay: (d
       </div></div>
     <div className="energy-chart-controls">{SERIES.map(s => <label key={s.key}><input type="checkbox" checked={!hidden[s.key]} onChange={e => setHidden({ ...hidden, [s.key]: !e.target.checked })} /><span style={{ background: s.colour }} />{s.label}</label>)}</div>
     {!data.available ? <p>No GivEnergy readings for {new Date(data.date + 'T12:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'long' })}.{data.first_date ? ` Readings start on ${new Date(data.first_date + 'T12:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'long' })}.` : ''}</p> :
-      <svg className="day-energy-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Solar, home use, grid and battery power through the day. Day totals are listed below the chart."
+      <div className="chart-scroll"><svg className="day-energy-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Solar, home use, grid and battery power through the day. Day totals are listed below the chart."
         onMouseMove={e => pick(e.clientX, e.currentTarget.getBoundingClientRect())} onMouseLeave={() => setActive(null)}>
-        {ticks.map(v => <g key={v}><line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="#e2e5ec" /><text x={left - 6} y={y(v) + 4} textAnchor="end">{(v / 1000).toFixed(1)} kW</text></g>)}
+        {ticks.map(v => <g key={v}><line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="var(--line)" /><text x={left - 6} y={y(v) + 4} textAnchor="end">{(v / 1000).toFixed(1)} kW</text></g>)}
         {!hidden.battery_soc_pct && [0, 50, 100].map(pct => <text key={pct} x={right + 6} y={ySoc(pct) + 4} className="soc-axis">{pct}%</text>)}
         <line x1={left} x2={right} y1={y(0)} y2={y(0)} stroke="#94a3b8" />
         {[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => { const at = new Date(start + h * 3600000).toISOString(); return <text key={h} x={x(at)} y={H - 18} textAnchor="middle">{String(h % 24).padStart(2, '0')}:00</text> })}
         {SERIES.filter(s => !hidden[s.key]).map(s => <path key={s.key} d={path(s.key)} fill="none" stroke={s.colour} strokeWidth={s.key === 'battery_soc_pct' ? 1.5 : 2} strokeDasharray={s.key === 'battery_soc_pct' ? '4 3' : undefined} />)}
-        {point && <line x1={x(point.at)} x2={x(point.at)} y1={top} y2={bottom} stroke="#64748b" strokeDasharray="2 2" />}
-      </svg>}
+        {point && <line x1={x(point.at)} x2={x(point.at)} y1={top} y2={bottom} stroke="var(--muted)" strokeDasharray="2 2" />}
+      </svg></div>}
     <p className="chart-note" aria-live="polite">{point ? `${clock(point.at)} · solar ${power(point.solar_power_w)} · home ${power(point.home_power_w)} · grid ${gridText(point.grid_power_w).toLowerCase()} · battery ${batteryText(point.battery_power_w).toLowerCase()}${point.battery_soc_pct !== undefined ? ` (${Math.round(point.battery_soc_pct)}%)` : ''}` : data.available ? 'Point at the chart to see the values at that time.' : ''}</p>
     {Object.keys(t).length > 0 && <div className="day-totals">
       <div><span>Solar</span><strong>{energy(t.solar_today_kwh)}</strong></div>

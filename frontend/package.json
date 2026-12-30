@@ -10,8 +10,10 @@
     "check": "tsc -b"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
     "@lifnaio/ui": "github:Lifnaio/lifna-ui#3742bd1f2837a5e80546dec77d9b1425d348ec14",
     "@vitejs/plugin-react": "latest",
+    "lucide-react": "^1.97.0",
     "react": "latest",
     "react-dom": "latest",
     "typescript": "latest",

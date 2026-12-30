@@ -25,7 +25,7 @@ from .integrations.octopus import OctopusIntegration
 from .local_secrets import decrypt, encrypt
 from .db import Base, engine, SessionLocal, SettingRecord
 from .scheduler import observation_loop
-from .auth import RegistrationClosed, TooManyAttempts, account_for_session, create_account, home_assistant_login, login, revoke_session
+from .auth import RegistrationClosed, TooManyAttempts, account_for_session, create_account, home_assistant_account_id, home_assistant_login, login, revoke_session
 from .extensions import ExtensionRegistry
 from .integrations.catalog import bundled_plugin_manifests
 from .plugins.api import router as plugins_router
@@ -281,6 +281,15 @@ HOME_ASSISTANT_INGRESS_PROXY = "172.30.32.2"
 auth_log = logging.getLogger("lifna.auth")
 
 
+def signed_in_by_home_assistant(request: Request, account_id: int) -> bool:
+    """Whether Home Assistant would sign this visitor straight back in after logging out."""
+    client = request.client.host if request.client else None
+    user_id = request.headers.get("x-remote-user-id")
+    if not settings.home_assistant_auth or client != HOME_ASSISTANT_INGRESS_PROXY or not user_id:
+        return False
+    return home_assistant_account_id(user_id) == account_id
+
+
 def home_assistant_session(request: Request, response: Response) -> dict | None:
     if not settings.home_assistant_auth:
         return None
@@ -311,7 +320,7 @@ def current_account(request: Request, response: Response, lifna_session: str | N
         if signed_in is not None:
             return signed_in
         raise HTTPException(status_code=401, detail="Sign in to access Admin.")
-    return {"id": account.id, "email": account.email}
+    return {"id": account.id, "email": account.email, "home_assistant": signed_in_by_home_assistant(request, account.id)}
 
 
 def require_account(lifna_session: str | None):

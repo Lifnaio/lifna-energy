@@ -6,6 +6,15 @@ All notable changes are documented here.
 
 ### Added
 
+- Lifna UI throughout: the same cards, buttons, badges, alerts, type and icons as the
+  other Lifna apps, with one set of colours for every page (`frontend/src/theme.css`).
+- Home Assistant app 0.3.0: tabs across the top instead of a second sidebar and logo,
+  and light or dark to match your Home Assistant theme.
+- Settings lists integrations on one line each. Log out is hidden where Home Assistant
+  signs you in, and the cloud panels are folded away unless they are in use.
+- Pages open straight away instead of waiting for Home's readings, and the Inter font
+  is bundled, so the interface loads nothing from the internet.
+- Fixed: the "Price now" tile was unreadable at the peak rate.
 - Move a cloud household to Home Assistant: a one-time move code copies history,
   settings, integrations and logins into the Home Assistant app, which then runs on
   its own. The cloud copy keeps its data and stops polling and battery control.

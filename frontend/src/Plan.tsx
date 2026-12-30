@@ -3,6 +3,7 @@ import { PlanSuggestions } from './PlanSuggestions'
 import { readData } from './routing'
 import { AdvancedSettings, HeatPumpPerformance, PlanDecisions, PlanSummary, type V2Plan } from './OptimiserPanels'
 import './plan.css'
+import { Badge, Icon, iconFor } from './ui'
 
 // Comfort target and the practice-mode plan, on the Comfort page.
 // The plan shows what lifnaEnergy would do over the next 24 hours and why. Nothing is sent to equipment.
@@ -45,7 +46,6 @@ const money = (value: number) => new Intl.NumberFormat('en-GB', { style: 'curren
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' })
 const when = (event: OctopusEvent) => `${day(event.start)} ${clock(event.start)}–${clock(event.end)}`
-const ICON: Record<string, string> = { battery: '🔋', heating: '♨', cooling: '❄', hot_water: '🚿' }
 const EVENT_LABEL = { saving_session: 'Saving Session or Power Down', happy_hour: 'Happy Hour (free electricity)' } as const
 
 function localInput(iso: string) {
@@ -255,7 +255,7 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
   const v2 = plan.engine === 'v2'
   const hours = Math.round(plan.slots.length / 2)
   return <section className="card practice-plan" aria-labelledby="practice-plan-heading">
-    <div className="plan-heading"><h3 id="practice-plan-heading">Plan for the next {hours || 24} hours</h3>{plan.control?.battery === 'live' ? <span className="practice-pill live">Battery control on</span> : <span className="practice-pill">Practice mode</span>}</div>
+    <div className="plan-heading"><h3 id="practice-plan-heading">Plan for the next {hours || 24} hours</h3>{plan.control?.battery === 'live' ? <Badge tone="success">Battery control on</Badge> : <Badge tone="warning">Practice mode</Badge>}</div>
     <p className="muted">{plan.message}</p>
     {!plan.settings_saved && <p className="plan-hint">Using a 20.5° target until you save your own above.</p>}
     {v2 && <PlanSummary plan={plan as unknown as V2Plan} />}
@@ -268,14 +268,14 @@ export function PracticePlan({ refresh = 0 }: { refresh?: number }) {
       {plan.comfort && ` Rooms are ${plan.comfort.room_c.toFixed(1)}° now, ${plan.comfort.state === 'comfortable' ? 'within' : plan.comfort.state === 'cool' ? 'below' : 'above'} your ${plan.comfort.target_c.toFixed(1)}° ± ${plan.comfort.band_c}° band.`}</p>
     <h4>What it would do</h4>
     <ol className="plan-actions">{plan.highlights.map(action => <li key={action.kind + action.start} className={`plan-action kind-${action.kind}`}>
-      <span className="suggestion-icon" aria-hidden="true">{ICON[action.kind] ?? '•'}</span>
+      <span className="suggestion-icon" aria-hidden="true"><Icon name={iconFor(action.kind)} /></span>
       <div><b>{action.title}</b> <span className="plan-when">{action.when}</span><p>{action.reason}</p></div></li>)}
       {!plan.highlights.length && <li className="plan-action"><div><b>Nothing to change.</b><p>Hold the target and run the house from the battery when it has charge.</p></div></li>}
     </ol>
     <Timeline slots={plan.slots} />
     {v2 && <PlanDecisions plan={plan as unknown as V2Plan} />}
     <details className="plan-more"><summary>What it would send ({plan.would_send.length}), not sent in practice mode</summary>
-      <ul className="would-send">{plan.would_send.map(command => <li key={command.summary}>{command.summary} <span className="sim-tag">Not sent</span></li>)}</ul>
+      <ul className="would-send">{plan.would_send.map(command => <li key={command.summary}>{command.summary} <Badge>Not sent</Badge></li>)}</ul>
     </details>
     <details className="plan-more"><summary>Half-hour by half-hour</summary>
       <div className="plan-table-wrap"><table className="plan-table"><thead><tr><th>Time</th><th>Price</th><th>Outside</th><th>Battery</th><th>Rooms</th><th>Why</th></tr></thead>
@@ -333,7 +333,7 @@ export function BatteryControl({ onChanged }: { onChanged?: () => void }) {
   ]
   return <section className="card battery-control" aria-labelledby="battery-control-heading">
     <div className="plan-heading"><h3 id="battery-control-heading">Battery control</h3>
-      <span className={`practice-pill ${gate.open ? 'live' : ''}`}>{gate.open ? 'On' : control.paused ? 'Paused' : 'Off'}</span></div>
+      <Badge tone={gate.open ? 'success' : 'warning'}>{gate.open ? 'On' : control.paused ? 'Paused' : 'Off'}</Badge></div>
     <p className="muted">When it's on, lifnaEnergy sets the GivEnergy charge slot and charge target for the next cheap window, and exports from the battery during Octopus saving events you've added. Commands go {gate.local ? 'straight' : 'through lifnaEnergy in Home Assistant'} to GivTCP on your home network, and each one is read back from the inverter. Your current settings are saved before the first change so you can restore them.</p>
     <ul className="gate-checks">{checks.map(([ok, text]) => <li key={text} className={ok ? 'ok' : 'no'}><span aria-hidden="true">{ok ? '✓' : '○'}</span>{text}</li>)}</ul>
     {!gate.open && gate.reason && <p className="plan-hint">{gate.reason}</p>}

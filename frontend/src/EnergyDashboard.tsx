@@ -4,6 +4,7 @@ import {DemandInsights} from './DemandForecast'
 import {RouteLink} from './routing'
 import {money,metrics,change,dailyCosts,exportState} from './energyCostModel'
 import {EvSummary} from './EvCharging'
+import { Icon, type IconName } from './ui'
 
 export function EnergyOverview({data}:{data:any}){
  const c=metrics(data.costs),p=metrics(data.comparison),complete=data.costs.complete&&data.comparison.complete
@@ -21,7 +22,7 @@ export function EnergyCostChart({current,previous,compare,onCompare,group,onGrou
  const gradient=useId()
  const rows=dailyCosts(current,group),prior=dailyCosts(previous,group)
  const [visible,setVisible]=useState<Record<string,boolean>>({import:true,standing:true,export:true,net:false})
- const colors={import:'#6d28d9',standing:'#cbd5e1',export:'#c084fc',net:'#172033'}
+ const colors={import:'var(--chart-primary)',standing:'var(--chart-standing)',export:'#c084fc',net:'var(--ink)'}
  const values=rows.flatMap(r=>[visible.import?r.import:null,visible.standing?r.standing:null,visible.export&&r.export!==null?-r.export:null,visible.net?r.net:null]).filter((v):v is number=>v!==null)
  if(compare)values.push(...prior.flatMap(r=>r.net===null?[]:[r.net]))
  const top=Math.max(1,...rows.map(r=>(visible.import?(r.import??0):0)+(visible.standing?(r.standing??0):0)),...values),bottom=Math.min(0,...values),span=top-bottom
@@ -30,16 +31,16 @@ export function EnergyCostChart({current,previous,compare,onCompare,group,onGrou
  return <section className="card unified-chart"><div className="chart-heading"><div><h3>{group==='month'?'Monthly':group==='week'?'Weekly':'Daily'} energy costs</h3><p>Import and standing charges above zero · export income underneath</p></div><div className="chart-switch" aria-label="Chart grouping">{(['day','week','month'] as const).map(g=><button key={g} aria-pressed={group===g} onClick={()=>{setSelected(null);onGroup(g)}}>{g==='day'?'Daily':g==='week'?'Weekly':'Monthly'}</button>)}</div></div>
  <div className="energy-chart-controls">{Object.entries(colors).map(([key,color])=><label key={key}><input type="checkbox" checked={visible[key]} onChange={e=>setVisible({...visible,[key]:e.target.checked})}/><span style={{background:color}}/>{key==='export'?'Export income':key==='standing'?'Standing charges':key==='import'?'Import cost':'Net cost'}</label>)}<label><input type="checkbox" checked={compare} onChange={e=>onCompare(e.target.checked)}/>Previous net cost</label></div>
  {!rows.length?<p>No cost history for this period. Import history or choose another date.</p>:<div className="unified-chart-scroll"><svg viewBox="0 0 760 275" role="img" aria-label="Energy costs by period. Bars show import and standing charges above zero, export credits below; dots show net cost. Exact values are in the table below.">
- <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#a78bfa"/><stop offset="100%" stopColor="#6d28d9"/></linearGradient></defs>
- {Array.from({length:5},(_,i)=>{const v=bottom+span*i/4;return <g key={i}><line x1="65" x2="725" y1={y(v)} y2={y(v)} stroke="#e2e5ec"/><text x="57" y={y(v)+4} textAnchor="end">{money(v)}</text></g>})}
+ <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#a78bfa"/><stop offset="100%" stopColor="var(--chart-primary)"/></linearGradient></defs>
+ {Array.from({length:5},(_,i)=>{const v=bottom+span*i/4;return <g key={i}><line x1="65" x2="725" y1={y(v)} y2={y(v)} stroke="var(--line)"/><text x="57" y={y(v)+4} textAnchor="end">{money(v)}</text></g>})}
  {rows.map((r,i)=>{const x=65+step*(i+.5),w=step*.76;return <g key={r.date} tabIndex={0} role="button" aria-label={`${r.date}: net ${money(r.net)}${r.partial?', partial':''}`} onFocus={()=>setSelected(i)} onMouseEnter={()=>setSelected(i)} onClick={()=>setSelected(i)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(i)}}}>
- <rect x={x-step/2} y="35" width={step} height="195" fill={selected===i?'#faf5ff':'transparent'}/>
+ <rect x={x-step/2} y="35" width={step} height="195" fill={selected===i?'var(--surface-3)':'transparent'}/>
  {(['import','standing','export'] as const).map(k=>{if(!visible[k]||r[k]===null)return null;const base=k==='standing'&&visible.import?(r.import??0):0,v=k==='export'?-r[k]!:r[k]!;return <rect key={k} data-series={k} rx="2" x={x-w/2} width={w} y={Math.min(y(base),y(base+v))} height={Math.abs(y(base)-y(base+v))} fill={k==='import'?`url(#${gradient})`:colors[k]}/>})}
  {visible.net&&r.net!==null&&<circle cx={x} cy={y(r.net)} r="4" fill={colors.net}/>}
- {compare&&prior[i]?.net!=null&&<circle cx={x} cy={y(prior[i].net!)} r="5" fill="none" stroke="#64748b" strokeWidth="2"/>}
+ {compare&&prior[i]?.net!=null&&<circle cx={x} cy={y(prior[i].net!)} r="5" fill="none" stroke="var(--muted)" strokeWidth="2"/>}
  {r.partial&&<path d={`M${x-4},232h8`} stroke="#ad7300" strokeWidth="3"/>}
  {(rows.length<12||i%Math.ceil(rows.length/10)===0)&&<text x={x} y="258" textAnchor="middle">{r.date.slice(5)}</text>}</g>})}
- <line data-zero-axis="true" x1="65" x2="725" y1={y(0)} y2={y(0)} stroke="#cbd5e1" strokeWidth="1.5" pointerEvents="none"/>
+ <line data-zero-axis="true" x1="65" x2="725" y1={y(0)} y2={y(0)} stroke="var(--line-strong)" strokeWidth="1.5" pointerEvents="none"/>
  {visible.net&&rows.map((r,i)=>i>0&&r.net!==null&&rows[i-1].net!==null?<line key={'net-'+r.date} x1={65+step*(i-.5)} y1={y(rows[i-1].net!)} x2={65+step*(i+.5)} y2={y(r.net)} stroke={colors.net} strokeWidth="2" pointerEvents="none"/>:null)}</svg></div>}
  <p className="chart-note" aria-live="polite">{active?`${active.date} · Import ${money(active.import)} · Standing ${money(active.standing)} · Export ${money(active.export)} · Net ${money(active.net)}`:'Tap a bar to see its values.'}</p>
  <p className="chart-note">Amber bars are missing some readings or prices. Figures are estimates from your meter and may differ slightly from your bill.</p>
@@ -76,12 +77,12 @@ export function SourceInsights({cost,ev,sources}:{cost:any;ev?:any;sources?:any}
   ['Solar',solar?.connected?`${kwh(solar.generated_kwh)} generated, ${kwh(solar.self_used_kwh)} used at home${solar.self_use_pct!=null?` (${solar.self_use_pct}%)`:''}, ${kwh(solar.exported_kwh)} exported. Solar savings are not export income.`:'Connect GivEnergy to see how much solar you use yourself and what it saves.',solar?.connected?'Measured':'Not connected',!!solar?.connected],
   ['Battery',solar?.connected?`${kwh(solar.battery_charged_kwh)} charged, ${kwh(solar.battery_discharged_kwh)} discharged. Savings need energy-origin data and are not estimated yet.`:'Time-aligned charging, discharge and energy-origin data are needed to estimate savings.',solar?.connected?'Measured':'Not connected',!!solar?.connected],
  ]
- return <><section className="card source-panel"><h3>Cost by source <span className="muted">(selected period)</span></h3><p>Where your electricity money goes.</p><div className="source-grid">{[
+ return <><section className="card source-panel"><h3>Cost by source <span className="muted">(selected period)</span></h3><p>Where your electricity money goes.</p><div className="source-grid">{([
  ['home','Whole home',money(m.import),cost.import_kwh==null?'Energy unavailable':`${cost.import_kwh} kWh`,'Includes any heat pump and EV use'],
  ['heating','Heat pump',hpValue,hpDetail,'Part of whole-home import, not an extra charge'],
  ['car','EV charging',evValue(ev?.current),evDetail(ev?.current),'Estimated · already part of whole home'],
  ['solar','Solar (self-used)',solarValue,solarDetail,'Saved by not buying from the grid'],
- ['grid-export','Export income',m.export===null?exportState(cost).value:money(-m.export),exportState(cost).detail,'Already deducted from net cost'],
- ].map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><img src={'ui/icons/'+icon+'.svg'} alt=""/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive: the heat pump and EV charging are part of whole-home import, and solar's value is import it avoided at each half-hour's price. A + means some energy had no price yet. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
+ ['export','Export income',m.export===null?exportState(cost).value:money(-m.export),exportState(cost).detail,'Already deducted from net cost'],
+ ] as [IconName,string,string,string,string][]).map(([icon,title,value,detail,hint])=><article className="source-card" key={title}><Icon name={icon}/><h4>{title}</h4><strong>{value}</strong><span>{detail}</span><small>{hint}</small></article>)}</div><p className="chart-note">Source figures are not additive: the heat pump and EV charging are part of whole-home import, and solar's value is import it avoided at each half-hour's price. A + means some energy had no price yet. Export income and solar avoided costs are distinct.</p></section><section className="card device-panel">
  <div className="chart-heading"><div><h3>Device and system insights</h3><p>Performance and data availability for connected systems.</p></div><RouteLink href="/settings/integrations">Manage integrations →</RouteLink></div><div className="system-insights">{insights.map(([name,hint,label,ok])=><article key={name}><h4>{name}</h4><span className={'system-status'+(ok?' connection-ok':'')}>{label}</span><p>{hint}</p></article>)}<EvSummary value={ev}/></div></section></>
 }

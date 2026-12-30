@@ -1,0 +1,17 @@
+.settings-page { max-width: 860px; }
+.setting-rows { margin: 8px 0 0; padding: 0; list-style: none; }
+.setting-rows > * { border-top: 1px solid var(--line); }
+.setting-rows > :first-child { border-top: 0; }
+.setting-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; box-sizing: border-box; color: var(--ink); text-decoration: none; }
+a.setting-row { margin: 0 -12px; padding: 8px 12px; border-radius: var(--lifna-radius-control); }
+a.setting-row:hover { background: var(--surface-3); }
+.setting-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.setting-text b { font-size: .9rem; font-weight: 600; }
+.app-shell .setting-text small { color: var(--muted); font-size: .8rem; line-height: 1.45; }
+.setting-chevron { flex: none; width: 7px; height: 7px; border: solid var(--faint); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.back-link { width: fit-content; color: var(--accent); font-size: .875rem; font-weight: 600; text-decoration: none; }
+.back-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.settings-page .disclosure-content { display: grid; gap: 16px; }
+.settings-page .provider-card .home-sync { padding: 0; border: 0; box-shadow: none; }
+.settings-page .saved-note { background: var(--surface-2); color: var(--ink); }
+.account-tabs button[aria-pressed="true"] { border-bottom-color: var(--lifna-primary); color: var(--accent); font-weight: 600; }

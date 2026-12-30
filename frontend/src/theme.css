@@ -1,0 +1,72 @@
+/* Lifna UI tokens, and the names this app's styles use for them. Light values come
+   from @lifnaio/ui; the dark set is this app's own, for Home Assistant's dark theme
+   (theme.ts sets data-theme). Use these names in styles, never fixed colours. */
+:root {
+  color-scheme: light;
+  --lifna-font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  --surface-2: #f8fafc;
+  --surface-3: #f1f5f9;
+  --line-strong: #cbd5e1;
+  --faint: #7b8794;
+  --accent: var(--lifna-primary-hover);
+  --chart-accent: #7c3aed;
+  --chart-primary: #6d28d9;
+  --chart-standing: #cbd5e1;
+  --chart-home: #0f766e;
+  --chart-battery: #4f46e5;
+  --ok: #065f46;      --ok-soft: #d1fae5;      --ok-line: #a7f3d0;
+  --warn: #92400e;    --warn-soft: #fef3c7;    --warn-line: #fde68a;
+  --danger: #991b1b;  --danger-soft: #fee2e2;  --danger-line: #fecaca;
+  --info: #1e40af;    --info-soft: #eff6ff;    --info-line: #bfdbfe;
+  --tint-rgb: 15 23 42;
+  --shadow-rgb: 15 23 42;
+  --tooltip: #172033;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lifna-canvas: #111318;
+  --lifna-surface: #1b1e25;
+  --lifna-border: #2d323d;
+  --lifna-text: #e8ebf1;
+  --lifna-muted: #a3adbd;
+  --lifna-primary: #7c3aed;
+  --lifna-primary-hover: #8b5cf6;
+  --lifna-primary-soft: #2d2147;
+  --lifna-purple-50: #241d36;
+  --lifna-purple-100: #2d2147;
+  --lifna-purple-200: #4c3580;
+  --surface-2: #21252d;
+  --surface-3: #282d37;
+  --line-strong: #414857;
+  --faint: #8a94a6;
+  --accent: #c4b5fd;
+  --chart-accent: #a78bfa;
+  --chart-primary: #8b5cf6;
+  --chart-standing: #64748b;
+  --chart-home: #2dd4bf;
+  --chart-battery: #818cf8;
+  --ok: #6ee7b7;      --ok-soft: #12352b;      --ok-line: #1d5a47;
+  --warn: #fcd34d;    --warn-soft: #3a2c10;    --warn-line: #67501b;
+  --danger: #fca5a5;  --danger-soft: #401c1f;  --danger-line: #713034;
+  --info: #93c5fd;    --info-soft: #182a45;    --info-line: #2a4a78;
+  --tint-rgb: 255 255 255;
+  --shadow-rgb: 0 0 0;
+  --tooltip: #343a47;
+}
+/* The older names, all pointing at the tokens above. */
+:root {
+  --ink: var(--lifna-text);
+  --muted: var(--lifna-muted);
+  --teal: var(--lifna-primary);
+  --teal-dark: var(--lifna-primary-hover);
+  --mint: var(--lifna-primary-soft);
+  --canvas: var(--lifna-canvas);
+  --surface: var(--lifna-surface);
+  --line: var(--lifna-border);
+  --radius: var(--lifna-radius-card);
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  font-family: var(--lifna-font-sans);
+  color: var(--ink);
+  background: var(--canvas);
+  font-synthesis: none;
+}
