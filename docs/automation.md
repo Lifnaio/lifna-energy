@@ -122,6 +122,11 @@ from `/getCache` and reports `acknowledged`, `not_confirmed` or `failed`.
 - **GivTCP REST API key**: if GivTCP has one set, enter it in the add-on's options (`givtcp_api_key`).
 - Pause, turn off and restore are on the same card, with the last commands and their results.
 
+When lifnaEnergy runs only in Home Assistant, with no cloud pairing, the same
+commands and checks apply but it writes to GivTCP itself. Check 1 is the **Allow
+battery control** option, and check 4 becomes: not paired with a cloud account,
+and GivTCP's address is known. See [Home Assistant](home-assistant.md).
+
 Heating and hot water stay in practice mode.
 
 ## Safe path to real control

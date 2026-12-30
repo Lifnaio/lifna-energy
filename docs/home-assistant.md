@@ -40,6 +40,50 @@ OS or Supervised installs (64-bit ARM or x86).
 * Plugins enabled in the add-on: Vaillant, Meross and GivEnergy. Octopus and
   Open-Meteo are built in.
 
+* Home Assistant stops the app briefly while it backs it up, so the backup holds a
+  complete copy of the database. When this is your only copy, turn on automatic
+  backups in Home Assistant and keep one somewhere other than the device.
+* Away from home, open it through the Home Assistant app with Home Assistant Cloud
+  or a VPN.
+
+## Options
+
+On the app's **Configuration** tab (restart it after a change):
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| Allow battery control | off | Lets lifnaEnergy send battery commands to GivTCP. Battery control must also be turned on under **Comfort**. |
+| Use the new optimiser for the battery | off | Same as `OPTIMISER_V2_LIVE`. |
+| Energy assistant, Anthropic API key, Assistant model | off | Same as `ASSISTANT_ENABLED`, `ANTHROPIC_API_KEY` and `ASSISTANT_MODEL`. |
+| GivTCP REST API key | empty | Only if GivTCP has one set. |
+
+Battery commands go straight to GivTCP. While the app is paired with a cloud
+account the cloud controls the battery and this copy never does, so there is only
+ever one controller.
+
+## Moving from the cloud to Home Assistant
+
+This copies a cloud household (history, settings, notes, integrations and their
+logins) into the Home Assistant app, which then runs on its own.
+
+1. Update both copies: the cloud app, and lifnaEnergy in Home Assistant to 0.2.0
+   or later.
+2. In the cloud app open **Settings → Move to Home Assistant** and choose **Create
+   move code**. It works once, within two hours. It gives access to the whole
+   account, logins included, so don't share it.
+3. In Home Assistant open lifnaEnergy, go to **Settings → Move from the cloud**,
+   paste the code and choose **Move everything here**.
+4. Set the options above. The assistant's key and the battery permission were
+   settings of the cloud server, so they are not copied.
+5. Turn on battery control again under **Comfort**. It always starts off after a
+   move; the inverter keeps its last charge slot meanwhile.
+6. Check the app for a few days, then delete the cloud app and its database.
+
+Nothing changes until all the history has arrived, so a move that stops can be
+started again with the same code. After the switch the cloud copy keeps its data
+but stops reading providers and controlling the battery. To go back, pair again
+with a new pairing code from the cloud app and turn its integrations back on.
+
 ## Sending readings to a cloud lifnaEnergy
 
 A cloud lifnaEnergy can't reach your home network, so it can't read GivEnergy

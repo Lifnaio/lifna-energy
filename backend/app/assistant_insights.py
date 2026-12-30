@@ -96,7 +96,9 @@ def latest(household_id: int, sessions=SessionLocal) -> dict | None:
 
 def households(sessions=SessionLocal) -> list[int]:
     with sessions() as db:
-        return sorted(db.scalars(select(Account.id)).all())
+        # A household that moved to Home Assistant gets its briefing there, not here.
+        moved = {key.split(":", 1)[1] for key in db.scalars(select(SettingRecord.key).where(SettingRecord.key.like("home-moved:%")))}
+        return sorted(i for i in db.scalars(select(Account.id)).all() if str(i) not in moved)
 
 
 def request_for(household_id: int, context: dict, model: str, effort: str, today: str) -> dict:

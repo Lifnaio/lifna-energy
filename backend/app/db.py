@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text, create_engine
+from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from .config import get_settings, normalize_database_url
 
@@ -42,6 +42,17 @@ class LoginSession(Base):
 
 
 engine = create_engine(normalize_database_url(get_settings().database_url), future=True, pool_pre_ping=True)
+
+
+@event.listens_for(engine, "connect")
+def _configure_sqlite(connection, _record) -> None:
+    """In Home Assistant the pages, workers and the once-a-minute readings share one SQLite file: let reads
+    carry on during writes, and wait for a busy database rather than fail."""
+    if engine.dialect.name == "sqlite" and get_settings().home_assistant_auth:
+        connection.execute("PRAGMA busy_timeout=30000")
+        connection.execute("PRAGMA journal_mode=WAL")
+
+
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 

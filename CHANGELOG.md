@@ -6,6 +6,14 @@ All notable changes are documented here.
 
 ### Added
 
+- Move a cloud household to Home Assistant: a one-time move code copies history,
+  settings, integrations and logins into the Home Assistant app, which then runs on
+  its own. The cloud copy keeps its data and stops polling and battery control.
+- Battery control without a cloud: an unpaired Home Assistant app sends its own
+  commands to GivTCP, behind the same safety gate. It never does while paired.
+- Home Assistant app 0.2.0: options for battery control, the new optimiser and the
+  energy assistant; backups stop the app so the database copy is complete.
+
 - Whole-house optimiser (v2), in practice mode by default: a time-stepped battery
   simulation that only asks for charge it can physically reach and meets essential
   needs from the reliable off-peak window (Intelligent Octopus smart-charge slots

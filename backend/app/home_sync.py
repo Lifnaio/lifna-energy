@@ -18,6 +18,7 @@ import base64
 import json
 import logging
 import os
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -53,6 +54,8 @@ UPLOAD_KEY = "home-sync-upload:"
 
 router = APIRouter(prefix="/api/v1/home-sync", tags=["home-sync"])
 store = PluginStore()
+# Held while battery commands run, so a move from the cloud never changes the controller half-way through one.
+command_lock = threading.Lock()
 
 
 def _now() -> datetime:
@@ -97,6 +100,7 @@ def create_pairing(household_id: int) -> str:
         digest = _hash(token)
         _put(db, TOKEN_KEY + digest, {"household_id": household_id, "created_at": _now().isoformat(), "last_seen": None})
         _put(db, f"{HOUSEHOLD_KEY}{household_id}", {"token_hash": digest})
+        _delete(db, f"home-moved:{household_id}")  # Pairing again means the cloud account is in use again.
         db.commit()
     return token
 
@@ -305,6 +309,9 @@ def push_once(household_id: int, post=_post) -> int:
     return len(rows)
 
 
+NO_GIVTCP_ADDRESS = "GivTCP's REST address isn't known yet. Enter it in the GivEnergy settings."
+
+
 def givtcp_controller(household_id: int):
     """GivTCP's REST address (the one the GivEnergy plugin reads from) and its optional API key."""
     from .givtcp_control import GivTcpController
@@ -317,10 +324,36 @@ def givtcp_controller(household_id: int):
     return GivTcpController(url, os.environ.get("GIVTCP_API_KEY") or None)
 
 
-def run_commands(household_id: int, post=_post, controller_for=None) -> int:
-    """Ask the cloud for due battery commands, write them to GivTCP and report back. Returns how many ran."""
+def _execute_all(household_id: int, due_commands: list[dict], snapshot_saved: bool, report, controller_for=None) -> int:
+    """Write commands to GivTCP in order and pass each outcome to ``report(command, outcome)``."""
     from .givtcp_control import CommandError, execute
 
+    try:
+        controller = (controller_for or givtcp_controller)(household_id)
+    except Exception as error:  # noqa: BLE001 - reported as a failed command
+        controller, problem = None, str(error)
+    else:
+        problem = NO_GIVTCP_ADDRESS
+    for command in due_commands:
+        if controller is None:
+            outcome = {"state": "failed", "detail": problem, "readback": None, "snapshot": None}
+        else:
+            try:
+                outcome = execute(controller, command, snapshot_saved)
+            except CommandError as error:
+                outcome = {"state": "failed", "detail": str(error), "readback": None, "snapshot": None}
+        snapshot_saved = snapshot_saved or bool(outcome.get("snapshot"))
+        report(command, outcome)
+    return len(due_commands)
+
+
+def run_commands(household_id: int, post=_post, controller_for=None) -> int:
+    """Ask the cloud for due battery commands, write them to GivTCP and report back. Returns how many ran."""
+    with command_lock:
+        return _run_cloud_commands(household_id, post, controller_for)
+
+
+def _run_cloud_commands(household_id: int, post, controller_for) -> int:
     with SessionLocal() as db:
         record = _get(db, f"{UPLOAD_KEY}{household_id}")
     if not record or record.get("paused"):
@@ -336,29 +369,56 @@ def run_commands(household_id: int, post=_post, controller_for=None) -> int:
     due_commands = (answer or {}).get("commands") or []
     if not due_commands:
         return 0
-    try:
-        controller = (controller_for or givtcp_controller)(household_id)
-    except Exception as error:  # noqa: BLE001 - reported to the cloud as a failed command
-        controller, problem = None, str(error)
-    else:
-        problem = "GivTCP's REST address isn't known yet. Enter it in the GivEnergy settings."
-    snapshot_saved = bool(answer.get("snapshot_saved"))
-    ran = 0
-    for command in due_commands:
-        if controller is None:
-            outcome = {"state": "failed", "detail": problem, "readback": None, "snapshot": None}
-        else:
-            try:
-                outcome = execute(controller, command, snapshot_saved)
-            except CommandError as error:
-                outcome = {"state": "failed", "detail": str(error), "readback": None, "snapshot": None}
-        snapshot_saved = snapshot_saved or bool(outcome.get("snapshot"))
+
+    def report(command: dict, outcome: dict) -> None:
         try:
             post(record["url"] + f"/api/v1/home-sync/commands/{command['id']}/result", token, outcome)
         except ConnectionError as error:
             log.warning("Could not report a command result: %s", error)
-        ran += 1
-    return ran
+
+    return _execute_all(household_id, due_commands, bool(answer.get("snapshot_saved")), report, controller_for)
+
+
+def local_control_problem(household_id: int) -> str | None:
+    """Why this copy can't control the battery itself, or None when it can.
+
+    Only a Home Assistant copy without a cloud pairing may: while it is paired the cloud account is the controller,
+    and a battery must never have two.
+    """
+    if not is_home_install():
+        return "Only lifnaEnergy in Home Assistant can reach the battery."
+    with SessionLocal() as db:
+        if _get(db, f"{UPLOAD_KEY}{household_id}"):
+            return "This copy is paired with a cloud account, which controls the battery."
+    try:
+        return None if givtcp_controller(household_id) else NO_GIVTCP_ADDRESS
+    except Exception as error:  # noqa: BLE001 - an address that isn't local, for example
+        return str(error)
+
+
+def run_local_commands(household_id: int, controller_for=None) -> int:
+    """Run this copy's own due battery commands on GivTCP. The safety gate is checked again in ``control.due``."""
+    from . import control
+
+    with command_lock:
+        if local_control_problem(household_id):
+            return 0
+        due_commands = control.due(household_id, sessions=SessionLocal)
+        if not due_commands:
+            return 0
+
+        def report(command: dict, outcome: dict) -> None:
+            control.record_result(household_id, command["id"], outcome["state"], outcome.get("detail"),
+                                  outcome.get("readback"), outcome.get("snapshot"), sessions=SessionLocal)
+
+        return _execute_all(household_id, due_commands,
+                            bool(control.load(household_id, SessionLocal).get("snapshot")), report, controller_for)
+
+
+def _households_with_control() -> list[int]:
+    with SessionLocal() as db:
+        keys = db.scalars(select(SettingRecord.key).where(SettingRecord.key.like("control:%")))
+        return [int(key.split(":", 1)[1]) for key in keys if key.split(":", 1)[1].isdigit()]
 
 
 def _households_to_push() -> list[int]:
@@ -399,6 +459,11 @@ async def push_loop(stop: asyncio.Event) -> None:
                 await asyncio.to_thread(run_commands, household_id)
             except Exception:  # noqa: BLE001
                 log.exception("Battery commands failed")
+        try:
+            for household_id in await asyncio.to_thread(_households_with_control):
+                await asyncio.to_thread(run_local_commands, household_id)
+        except Exception:  # noqa: BLE001
+            log.exception("Battery commands failed")
         try:
             await asyncio.wait_for(stop.wait(), PUSH_INTERVAL_SECONDS)
         except asyncio.TimeoutError:

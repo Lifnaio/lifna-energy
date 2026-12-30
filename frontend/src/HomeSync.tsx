@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { withBase } from './base'
+import { MoveFromCloud } from './HomeMove'
 
 // Pairs lifnaEnergy in Home Assistant with a cloud lifnaEnergy, so readings
 // that only the home network can see (GivEnergy through GivTCP) reach the cloud.
@@ -8,7 +9,7 @@ export type HomeSyncStatus =
   | { role: 'cloud'; paired: boolean; created_at?: string; last_seen?: string | null }
   | { role: 'home'; connected: boolean; view_cloud?: boolean; sending?: boolean; givenergy?: { enabled: boolean; last_error: string | null; last_success: number | null; readings: number }; url?: string; last_ok?: string | null; last_sent?: string | null; last_error?: string | null }
 
-async function call(path: string, method: string, body?: unknown) {
+export async function call(path: string, method: string, body?: unknown) {
   const response = await fetch(path, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   let payload: any = null
   try { payload = await response.json() } catch { /* empty body */ }
@@ -17,10 +18,11 @@ async function call(path: string, method: string, body?: unknown) {
 }
 
 // One code carries the cloud address and the key: lifna1.<base64url address>.<key>
-export function pairingCode(address: string, token: string) {
+export function packCode(prefix: string, address: string, token: string) {
   const encoded = btoa(address).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  return `lifna1.${encoded}.${token}`
+  return `${prefix}.${encoded}.${token}`
 }
+export const pairingCode = (address: string, token: string) => packCode('lifna1', address, token)
 
 export function ago(value?: string | null, now = Date.now()) {
   if (!value) return 'not yet'
@@ -34,7 +36,7 @@ export function ago(value?: string | null, now = Date.now()) {
 // Status for the Home Assistant card on Settings → Integrations.
 export function homeSyncState(status: HomeSyncStatus, now = Date.now()): { connected: boolean; label: string; message: string } {
   if (status.role === 'home') {
-    if (!status.connected) return { connected: false, label: 'Not connected', message: 'Not sending readings to a cloud lifnaEnergy.' }
+    if (!status.connected) return { connected: true, label: 'Connected', message: 'lifnaEnergy runs here on its own, without a cloud account.' }
     return status.last_error
       ? { connected: false, label: 'Needs attention', message: status.last_error }
       : status.last_sent
@@ -132,6 +134,7 @@ export function CloudPairSetup({ onComplete, onLocal }: { onComplete: () => void
         <button className="primary-button" disabled={busy || !code.trim()}>{busy ? 'Pairing…' : 'Pair and finish'}</button>
       </form>
     </section>
+    <MoveFromCloud onDone={onComplete} />
     <button className="text-button" onClick={onLocal}>Set up this copy on its own instead</button>
   </main>
 }

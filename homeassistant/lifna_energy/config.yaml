@@ -1,5 +1,5 @@
 name: lifnaEnergy
-version: "0.1.7"
+version: "0.2.0"
 slug: lifna_energy
 description: Real energy costs, heat pump, solar and battery, running inside Home Assistant.
 url: https://github.com/Lifnaio/lifna-energy/tree/main/homeassistant/lifna_energy
@@ -19,9 +19,22 @@ homeassistant_api: true
 # Lets it find the GivTCP add-on and read GivTCP directly when GivTCP does not
 # publish sensors to Home Assistant (read-only add-on information).
 hassio_api: true
+# Stop the app while Home Assistant backs it up, so the copy of the database is always complete.
+backup: cold
 options:
   log_level: info
+  allow_battery_control: false
+  use_new_optimiser: false
+  assistant_enabled: false
 schema:
   log_level: list(debug|info|warning|error)
   # Only if GivTCP has a REST API key set: needed to send battery commands.
   givtcp_api_key: password?
+  # Battery commands stay off until this is on and battery control is turned on in the app.
+  allow_battery_control: bool
+  # Let the new optimiser's battery decisions go live; off means the earlier planner decides.
+  use_new_optimiser: bool
+  # Optional AI assistant. Questions and the readings they need are sent to Anthropic.
+  assistant_enabled: bool
+  anthropic_api_key: password?
+  assistant_model: list(claude-sonnet-5-5|claude-opus-5-5)?
