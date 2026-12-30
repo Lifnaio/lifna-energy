@@ -459,7 +459,9 @@ def run_job(household,kind):
 def configured_households():
     with SessionLocal() as db:
         # Migration: existing encrypted form credentials are enrolled, not exposed.
-        return [int(r.key.split(':')[1]) for r in db.scalars(select(SettingRecord).where(SettingRecord.key.like('octopus_credentials:%')))]
+        # A household that moved to Home Assistant is synced there, not here.
+        moved={key.split(':')[1] for key in db.scalars(select(SettingRecord.key).where(SettingRecord.key.like('home-moved:%')))}
+        return [int(r.key.split(':')[1]) for r in db.scalars(select(SettingRecord).where(SettingRecord.key.like('octopus_credentials:%'))) if r.key.split(':')[1] not in moved]
 
 def due_kinds(household):
     store=Store(household)

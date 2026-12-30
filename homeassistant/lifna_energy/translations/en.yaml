@@ -1,0 +1,24 @@
+configuration:
+  log_level:
+    name: Log level
+    description: How much lifnaEnergy writes to its log.
+  givtcp_api_key:
+    name: GivTCP REST API key
+    description: Only if GivTCP has one set. Needed to send battery commands.
+  allow_battery_control:
+    name: Allow battery control
+    description: >-
+      Lets lifnaEnergy set the battery's charge slot and target through GivTCP. You also need to turn on battery
+      control on the Comfort page. Ignored while this app is paired with a cloud account.
+  use_new_optimiser:
+    name: Use the new optimiser for the battery
+    description: Battery decisions come from the new whole-house optimiser instead of the earlier planner.
+  assistant_enabled:
+    name: Energy assistant
+    description: Shows the Ask button. Questions, and the readings needed to answer them, are sent to Anthropic.
+  anthropic_api_key:
+    name: Anthropic API key
+    description: Needed for the energy assistant. Usage is billed to this key.
+  assistant_model:
+    name: Assistant model
+    description: Sonnet is the default. Opus gives deeper answers at about twice the cost.

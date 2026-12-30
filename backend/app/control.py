@@ -9,7 +9,8 @@ decisions into commands, but only when every part of the gate is open:
 3. battery control is not paused (by the household, or because someone changed
    the inverter outside lifnaEnergy);
 4. the Home Assistant add-on is paired and sent readings in the last few
-   minutes, and the battery reading is fresh.
+   minutes, and the battery reading is fresh. When lifnaEnergy runs only in
+   Home Assistant it writes to GivTCP itself instead, and must not be paired.
 
 Commands are written to the store before anything is sent, with an
 idempotency key and an expiry. The cloud never reaches into the home: the Home
@@ -96,19 +97,28 @@ def gate(household_id: int, now: datetime | None = None, sessions=SessionLocal) 
     """Whether battery commands may be sent now, and if not, the first reason why not."""
     now = now or _now()
     state = load(household_id, sessions)
-    agent, battery = _agent_seen(household_id, sessions), _battery_seen(household_id, sessions)
+    battery = _battery_seen(household_id, sessions)
+    from .home_sync import is_home_install, local_control_problem
+    local = is_home_install()
+    server_why = ("Live control is turned off on the server. Set ALLOW_LIVE_COMMANDS=true in the hosting settings to allow it.")
+    agent_why = "lifnaEnergy in Home Assistant hasn't checked in for a few minutes, so commands can't reach the battery."
+    if local:
+        # This copy writes to GivTCP itself, so there is no other app to hear from.
+        problem = local_control_problem(household_id)
+        agent, agent_why = (None if problem else now), problem or ""
+        server_why = "Live control is turned off. Turn on Allow battery control in the app's Configuration tab in Home Assistant, then restart it."
+    else:
+        agent = _agent_seen(household_id, sessions)
     checks = [
-        ("server", get_settings().allow_live_commands,
-         "Live control is turned off on the server. Set ALLOW_LIVE_COMMANDS=true in the hosting settings to allow it."),
+        ("server", get_settings().allow_live_commands, server_why),
         ("enabled", state["battery_enabled"], "Battery control is off. Turn it on below when you're ready."),
         ("not_paused", not state["paused"], state.get("pause_reason") or "Battery control is paused."),
-        ("agent", agent is not None and now - agent <= AGENT_FRESH,
-         "lifnaEnergy in Home Assistant hasn't checked in for a few minutes, so commands can't reach the battery."),
+        ("agent", agent is not None and now - agent <= AGENT_FRESH, agent_why),
         ("battery", battery is not None and now - battery <= BATTERY_FRESH, "The battery reading is out of date."),
     ]
     failing = next(((name, why) for name, ok, why in checks if not ok), None)
     return {"open": failing is None, "blocked_by": failing[0] if failing else None,
-            "reason": failing[1] if failing else None, "checks": {name: bool(ok) for name, ok, _ in checks},
+            "reason": failing[1] if failing else None, "local": local, "checks": {name: bool(ok) for name, ok, _ in checks},
             "agent_last_seen": agent.isoformat() if agent else None, "battery_last_seen": battery.isoformat() if battery else None}
 
 

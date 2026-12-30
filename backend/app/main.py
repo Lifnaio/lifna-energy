@@ -30,7 +30,7 @@ from .extensions import ExtensionRegistry
 from .integrations.catalog import bundled_plugin_manifests
 from .plugins.api import router as plugins_router
 from .home_sync import is_home_install, push_loop, router as home_sync_router
-from . import home_sync
+from . import home_move, home_sync
 from .plugins.runtime import plugin_registry
 from .plugins.scheduler import plugin_worker
 
@@ -66,6 +66,7 @@ app = FastAPI(title="lifnaEnergy", version="0.1.0", description="A comfortable h
 
 app.include_router(plugins_router)
 app.include_router(home_sync_router)
+app.include_router(home_move.router)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -978,8 +979,11 @@ def control_battery(body: BatteryControlBody, lifna_session: str | None = Cookie
             raise HTTPException(status_code=400, detail="Live control is turned off on the server (ALLOW_LIVE_COMMANDS).")
         if not body.confirm:
             raise HTTPException(status_code=400, detail="Confirm that lifnaEnergy may change the battery's charge settings.")
-        from .home_sync import pairing_status
-        if not pairing_status(account.id).get("paired"):
+        if is_home_install():
+            problem = home_sync.local_control_problem(account.id)
+            if problem:
+                raise HTTPException(status_code=400, detail=problem)
+        elif not home_sync.pairing_status(account.id).get("paired"):
             raise HTTPException(status_code=400, detail="Pair lifnaEnergy in Home Assistant first; it carries the commands to GivTCP.")
     control.set_enabled(account.id, body.enabled)
     return control.view(account.id)

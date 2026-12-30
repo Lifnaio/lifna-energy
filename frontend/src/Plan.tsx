@@ -37,7 +37,7 @@ export type Plan = { available: false; message: string } | {
 type Command = { id: string; action: string; params: any; state: string; reason: string; created_at: string; finished_at: string | null; detail: string | null }
 export type Control = {
   live_commands_allowed: boolean; battery_enabled: boolean; paused: boolean; pause_reason: string | null; snapshot_taken_at: string | null
-  gate: { open: boolean; reason: string | null; checks: Record<string, boolean>; agent_last_seen: string | null; battery_last_seen: string | null }
+  gate: { open: boolean; reason: string | null; local?: boolean; checks: Record<string, boolean>; agent_last_seen: string | null; battery_last_seen: string | null }
   commands: Command[]
 }
 
@@ -325,8 +325,8 @@ export function BatteryControl({ onChanged }: { onChanged?: () => void }) {
   const { gate } = control
   const seen = (iso: string | null) => iso ? `last ${clock(iso)}` : 'not yet'
   const checks: [boolean, string][] = [
-    [gate.checks.server, control.live_commands_allowed ? 'The server allows live control' : 'The server does not allow live control yet (ALLOW_LIVE_COMMANDS)'],
-    [gate.checks.agent, `lifnaEnergy in Home Assistant is checking in (${seen(gate.agent_last_seen)})`],
+    [gate.checks.server, control.live_commands_allowed ? 'The server allows live control' : gate.local ? 'Allow battery control is off in the app’s Configuration tab in Home Assistant' : 'The server does not allow live control yet (ALLOW_LIVE_COMMANDS)'],
+    [gate.checks.agent, gate.local ? (gate.checks.agent ? 'This app can reach GivTCP’s controls' : 'This app can’t control the battery yet') : `lifnaEnergy in Home Assistant is checking in (${seen(gate.agent_last_seen)})`],
     [gate.checks.battery, `The battery reading is up to date (${seen(gate.battery_last_seen)})`],
     [gate.checks.enabled, control.battery_enabled ? 'You turned battery control on' : 'Battery control is off'],
     [gate.checks.not_paused, control.paused ? control.pause_reason || 'Paused' : 'Not paused'],
@@ -334,7 +334,7 @@ export function BatteryControl({ onChanged }: { onChanged?: () => void }) {
   return <section className="card battery-control" aria-labelledby="battery-control-heading">
     <div className="plan-heading"><h3 id="battery-control-heading">Battery control</h3>
       <span className={`practice-pill ${gate.open ? 'live' : ''}`}>{gate.open ? 'On' : control.paused ? 'Paused' : 'Off'}</span></div>
-    <p className="muted">When it's on, lifnaEnergy sets the GivEnergy charge slot and charge target for the next cheap window, and exports from the battery during Octopus saving events you've added. Commands go through lifnaEnergy in Home Assistant to GivTCP on your home network, and each one is read back from the inverter. Your current settings are saved before the first change so you can restore them.</p>
+    <p className="muted">When it's on, lifnaEnergy sets the GivEnergy charge slot and charge target for the next cheap window, and exports from the battery during Octopus saving events you've added. Commands go {gate.local ? 'straight' : 'through lifnaEnergy in Home Assistant'} to GivTCP on your home network, and each one is read back from the inverter. Your current settings are saved before the first change so you can restore them.</p>
     <ul className="gate-checks">{checks.map(([ok, text]) => <li key={text} className={ok ? 'ok' : 'no'}><span aria-hidden="true">{ok ? '✓' : '○'}</span>{text}</li>)}</ul>
     {!gate.open && gate.reason && <p className="plan-hint">{gate.reason}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
