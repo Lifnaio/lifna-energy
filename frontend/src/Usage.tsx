@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { readData, RouteLink, setFilter, useRoute } from './routing'
 import { EnergyForecast } from './EnergyForecast'
 import './usage.css'
+import { PageHeader } from './ui'
 
 export type Period = 'day' | 'week' | 'month' | 'year'
 export type Band = 'peak' | 'off_peak' | 'standard' | 'unpriced'
@@ -218,7 +219,7 @@ export function UsageScreen() {
   const legend = activeScope === 'ev' ? ['ev'] : Array.from(new Set(data?.buckets.flatMap(b => segments(b, activeScope, 'kwh').map(s => s.band)) ?? []))
   const legendLabel = (band: string) => band === 'ev' ? 'EV (estimated)' : direction === 'export' && band === 'peak' ? 'Day' : direction === 'export' && band === 'off_peak' ? 'Night' : BAND_LABEL[band as Band]
   return <main className="usage-page">
-    <header className="page-header"><div><h2>Usage</h2><p>Your Octopus smart meter readings, split into peak and off-peak, with costs at your tariff’s rates.</p></div></header>
+    <PageHeader title="Usage" subtitle="Your Octopus smart meter readings, split into peak and off-peak, with costs at your tariff’s rates." />
     <div className="usage-controls">
       <div className="segmented" role="tablist" aria-label="Period">{PERIODS.map(p => <button key={p} role="tab" aria-selected={period === p} className={period === p ? 'selected' : ''} onClick={() => setFilter('period', p)}>{p[0].toUpperCase() + p.slice(1)}</button>)}</div>
       <div className="usage-nav">

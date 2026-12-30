@@ -77,6 +77,13 @@ def create_account(email: str, password: str) -> tuple[int, str]:
 HOME_ASSISTANT_USER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def home_assistant_account_id(user_id: str) -> int | None:
+    """The account a Home Assistant user is linked to, if any."""
+    with SessionLocal() as db:
+        link = db.get(SettingRecord, f"home-assistant-user:{user_id}")
+        return int(link.value) if link else None
+
+
 def home_assistant_login(user_id: str, username: str | None, is_admin: bool) -> tuple[int, str] | None:
     """Sign in a Home Assistant user that the Supervisor's ingress proxy vouched for.
 

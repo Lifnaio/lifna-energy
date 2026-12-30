@@ -17,6 +17,8 @@ This project is Apache-2.0. The direct runtime/build dependencies selected for t
 | Vite and React plugin | frontend build | MIT |
 | TypeScript | type checking | Apache-2.0 |
 | Vitest | frontend tests | MIT |
+| lucide-react | interface icons, the set Lifna UI uses | ISC |
+| Inter (`@fontsource-variable/inter`) | interface font, bundled with the app | OFL-1.1 (the font keeps its own licence) |
 | Lifna UI (`@lifnaio/ui`) | design tokens (CSS variables); its Tailwind peer dependencies are installed but unused | MIT |
 
 Direct dependency licensing was reviewed against the upstream package metadata at the time of selection. Lockfiles record the resolved frontend tree. Before a release, run a fresh automated licence scan for all transitive dependencies, retain every required notice in `NOTICE`, and do not add a dependency whose obligations conflict with Apache-2.0 distribution.

@@ -4,6 +4,7 @@ import {RouteLink,useRoute,navigate} from './routing'
 import {CostChart} from './CostChart'
 import {Disclosure} from './Disclosure'
 import {CostPeriodControls} from './CostPeriodControls'
+import { PageHeader } from './ui'
 const gbp=(v:string|null|undefined)=>v==null?'—':new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(Number(v))
 const kwh=(v:string|null|undefined)=>v==null?'—':`${Number(v).toFixed(1)} kWh`
 const delta=(a:string|null|undefined,b:string|null|undefined,f:(v:string)=>string)=>a==null||b==null?'Not comparable':(Number(a)-Number(b)>=0?'+':'−')+f(String(Math.abs(Number(a)-Number(b))))
@@ -21,7 +22,7 @@ export function EvCharging(){
  const cur=ev?.current?.quality==='estimate'?ev.current:null,prev=ev?.previous?.quality==='estimate'?ev.previous:null
  function filters(values:Record<string,string>){const url=new URL(route);for(const [k,v] of Object.entries(values))url.searchParams.set(k,v);navigate(url.pathname+url.search)}
  const first=slots.length?Date.parse(slots[0].start):0,last=slots.length?Math.max(...slots.map((s:any)=>Date.parse(s.end))):0
- return <main className="octopus-costs"><header className="page-header"><h2>EV charging</h2><p>Your Octopus charging plan and verified charging history.</p><button className="refresh-button" disabled={busy} onClick={load}>{busy?'Refreshing…':'Refresh stored data'}</button><RouteLink href={'/costs'+route.search}>Energy costs →</RouteLink></header>
+ return <main className="octopus-costs"><PageHeader title="EV charging" subtitle="Your Octopus charging plan and verified charging history." actions={<><RouteLink href={'/costs'+route.search}>Energy costs →</RouteLink><button className="secondary-button" disabled={busy} onClick={load}>{busy?'Refreshing…':'Refresh stored data'}</button></>}/>
  <CostPeriodControls/>
  {error&&<p role="alert">{error} <button onClick={load}>Retry</button></p>}{!data&&!error&&<p role="status">Loading charging information…</p>}
  {data&&<><div className="energy-overview ev-overview">{[['Charging cost',gbp(cur?.cost_gbp),cur?'Selected period · estimated from your meter':'No meter readings for this period yet'],['Charging energy',kwh(cur?.kwh),cur?'Sustained draw in off-peak or Octopus charging slots':'No meter readings for this period yet'],['Monthly charging cost',gbp(ev?.monthly?.cost_gbp),ev?.monthly?.kwh!=null?`${kwh(ev.monthly.kwh)} this month so far`:'No meter readings this month yet'],['Charging plan',ev?.schedule_state==='available'?'Scheduled':'None yet','From Octopus · planned, not measured']].map(([title,value,hint])=><section className="card overview-metric" key={title}><h3>{title}</h3><strong>{value}</strong><small>{hint}</small></section>)}</div>

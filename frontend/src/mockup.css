@@ -4,159 +4,65 @@
 body { background: var(--lifna-canvas); color: var(--lifna-text); font-size: 16px; }
 button, input { font: inherit; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--lifna-primary); outline-offset: 3px; }
-.app-shell { width: 100%; min-height: 100vh; background: var(--lifna-canvas); }
 .auth-shell { width: min(100% - 32px, 440px); min-height: 100vh; margin: 0 auto; padding: 12vh 0 48px; display: grid; align-content: center; gap: 20px; }
 .auth-brand { text-align: center; }
 .auth-brand img { width: min(230px, 70vw); }
-.auth-brand p, .auth-copy, .auth-note { color: var(--lifna-muted); line-height: 1.45; }
+.auth-brand p { color: var(--lifna-muted); line-height: 1.45; }
 .auth-shell .account-panel { margin: 0; padding: 24px; }
 .auth-shell h2 { margin: 0; color: var(--lifna-text); letter-spacing: -.03em; }
-.auth-copy { margin: 0; font-size: .9rem; }
-.auth-note { margin: 0; text-align: center; font-size: .8rem; }
 .onboarding { width: min(100% - 32px, 680px); min-height: 100vh; margin: 0 auto; padding: 8vh 0 48px; display: grid; gap: 16px; }
 .onboarding .card { margin: 0; padding: 24px; }
 .onboarding h2 { margin: 8px 0; letter-spacing: -.03em; }
 .onboarding p { color: var(--lifna-muted); line-height: 1.45; }
 .plugin-options { display: grid; gap: 10px; }
-.plugin-option { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; text-align: left; border: 1px solid var(--lifna-border); background: #fff; border-radius: var(--lifna-radius-card); padding: 13px; color: var(--lifna-text); cursor: pointer; }
+.plugin-option { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; text-align: left; border: 1px solid var(--lifna-border); background: var(--surface); border-radius: var(--lifna-radius-card); padding: 13px; color: var(--lifna-text); cursor: pointer; }
 .plugin-option.selected { border: 2px solid var(--lifna-primary); background: var(--lifna-primary-soft); }
 .plugin-option small { grid-column: 2; color: var(--lifna-muted); }
-.plugin-tag { grid-row: span 2; align-self: center; color: var(--lifna-primary-hover); background: var(--lifna-primary-soft); border-radius: 999px; padding: 4px 7px; font-size: .68rem; font-weight: 800; }
+.plugin-tag { grid-row: span 2; align-self: center; color: var(--accent); background: var(--lifna-primary-soft); border-radius: 999px; padding: 4px 7px; font-size: .68rem; font-weight: 800; }
 .postcode-row { display: flex; gap: 10px; align-items: end; margin-top: 14px; }
 .postcode-row label { display: grid; flex: 1; gap: 5px; color: var(--lifna-text); font-size: .78rem; font-weight: 700; }
-.postcode-row input { min-height: 44px; border: 1px solid #cbd5e1; border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: #fff; }
+.postcode-row input { min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: var(--surface); }
 .postcode-row .primary-button { height: 44px; min-height: 44px; white-space: nowrap; }
 .location-options { display: grid; gap: 7px; margin-top: 10px; }
-.location-options button { min-height: 44px; text-align: left; padding: 9px 12px; border: 1px solid var(--lifna-border); background: #fff; color: var(--lifna-text); border-radius: var(--lifna-radius-control); }
+.location-options button { min-height: 44px; text-align: left; padding: 9px 12px; border: 1px solid var(--lifna-border); background: var(--surface); color: var(--lifna-text); border-radius: var(--lifna-radius-control); }
 .location-options button.selected { border: 2px solid var(--lifna-primary); background: var(--lifna-primary-soft); }
-.location-confirmed { color: #065f46 !important; font-weight: 700; }
+.location-confirmed { color: var(--ok) !important; font-weight: 700; }
 @media (max-width: 480px) { .postcode-row { display: grid; align-items: stretch; } .postcode-row .primary-button { width: 100%; } }
 .onboarding-next { justify-self: end; align-self: center; width: auto; height: 48px; min-height: 44px; padding: 0 18px; border-radius: var(--lifna-radius-control); white-space: nowrap; }
 .setup-credentials { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--lifna-border); }
 .setup-credentials p { margin: 0; font-size: .88rem; }
 .setup-credentials label { display: grid; gap: 5px; color: var(--lifna-text); font-size: .82rem; font-weight: 700; }
-.setup-credentials input { min-height: 44px; border: 1px solid #cbd5e1; border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: #fff; font: inherit; }
+.setup-credentials input { min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: var(--surface); font: inherit; }
 .setup-credentials input:focus { outline: 3px solid rgb(109 40 217 / .25); outline-offset: 2px; border-color: var(--lifna-primary); }
-.refresh-button { min-height: 44px; padding: 0 13px; border: 1px solid var(--lifna-primary); border-radius: var(--lifna-radius-control); background: #fff; color: var(--lifna-primary-hover); font: inherit; font-weight: 750; cursor: pointer; }
-.refresh-button:hover { background: var(--lifna-primary-soft); }
-.refresh-button:focus-visible { outline: 3px solid rgb(109 40 217 / .3); outline-offset: 2px; }
-.refresh-note { margin: -8px 0 2px; color: var(--lifna-muted); font-size: .8rem; line-height: 1.4; }
-.live-cost-note { background: var(--lifna-primary-soft); }
-.live-cost-note p { margin: 4px 0 0; color: var(--lifna-muted); font-size: .84rem; line-height: 1.4; }
-.live-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-.weather-overview, .tariff-overview { display: grid; gap: 5px; }
+.weather-overview { display: grid; gap: 5px; }
 .weather-overview { background: var(--lifna-primary-soft); }
-.weather-overview strong, .tariff-overview strong { color: var(--lifna-text); font-size: 1.45rem; }
-.weather-overview small, .tariff-overview small, .weather-overview p, .tariff-overview p { margin: 0; color: var(--lifna-muted); font-size: .84rem; line-height: 1.4; }
-@media (min-width: 1024px) { .home-layout > .live-overview { grid-column: 1 / -1; } }
-.brand-bar { align-items: center; }
-.brand-lockup { display: flex; align-items: center; gap: 12px; }
-.brand-lockup img { width: 156px; height: auto; mix-blend-mode: normal; }
-.brand-lockup p { display: none; }
-.demo-badge { color: #065f46; background: var(--lifna-primary-soft); border-radius: 999px; padding: 7px 10px; font-size: .76rem; font-weight: 700; }
-.card { border-radius: var(--lifna-radius-card); background: #fff; }
-.page-header h2 { color: var(--lifna-text); letter-spacing: -.04em; }
-.section-label, .metric-heading { color: var(--lifna-text); }
-.temperature-card { min-height: 248px; text-align: center; padding: 26px 20px; }
-.temperature-card .section-label { justify-content: center; }
-.temperature-value { color: var(--lifna-text); font-size: clamp(4rem, 19vw, 5.25rem); line-height: 1; letter-spacing: -.09em; }
-.temperature-actions { grid-template-columns: 44px 1fr 44px; align-items: center; }
-.temperature-actions button { width: 44px; height: 44px; border-radius: 50%; }
-.summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.metric-card { min-height: 112px; padding: 17px 14px; }
-.metric-card strong { color: var(--lifna-text); font-size: 1.4rem; }
-.device-row { min-height: 76px; }
-.plan-card { min-height: 142px; }
-.plan-card p, .forecast-card p, .comfort-card p { line-height: 1.4; }
+.weather-overview strong { color: var(--lifna-text); font-size: 1.45rem; }
+.weather-overview small, .weather-overview p { margin: 0; color: var(--lifna-muted); font-size: .84rem; line-height: 1.4; }
+.forecast-card p { line-height: 1.4; }
 .suggestion { border-left: 4px solid var(--lifna-primary); }
-.segmented { background: #f1f5f9; border-radius: 999px; padding: 3px; }
-.segmented button { min-height: 44px; border-radius: 999px; }
-.segmented button.selected { background: var(--lifna-primary); color: #fff; }
-.cost-chart-card { padding: 22px 16px 14px; }
-.net-cost strong { color: var(--lifna-text); }
-.cost-chart { min-height: 150px; align-items: end; background: repeating-linear-gradient(to bottom, transparent 0 33px, var(--lifna-border) 34px, transparent 35px); }
-.cost-chart i { background: linear-gradient(180deg, var(--lifna-purple-400), var(--lifna-primary)); border-radius: 4px 4px 0 0; }
-.breakdown-line, .breakdown-total { min-height: 45px; }
-.reward-note { display: block; border-top: 1px solid var(--lifna-border); padding-top: 12px; color: var(--lifna-muted); }
-.empty-card { display: flex; gap: 14px; align-items: flex-start; padding: 22px; }
-.room-row { min-height: 61px; grid-template-columns: 28px minmax(0, 1fr) auto auto 18px; column-gap: 10px; }
-.room-row b { overflow-wrap: anywhere; }
-.history-card, .efficiency-card { padding: 20px; }
-.temperature-chart svg { width: 100%; height: auto; min-height: 145px; }
-.actual-line { stroke: var(--lifna-primary); stroke-width: 3; fill: none; }
-.target-line { stroke: var(--lifna-primary); stroke-width: 2; stroke-dasharray: 6 5; fill: none; opacity: .8; }
 .area { fill: var(--lifna-primary-soft); }
-.grid-line { stroke: var(--lifna-border); stroke-width: 1; }
-.efficiency-values { gap: 18px; }
-.efficiency-values > div + div { border-left-color: var(--lifna-border); }
-.admin-layout { padding-bottom: 24px; }
-.integration-card button, .account-panel button { min-height: 44px; }
-@media (min-width: 640px) {
-  .app-header { flex-wrap: wrap; }
-  .app-header .top-nav { order: 2; width: 100%; justify-content: flex-start; }
-  .brand-lockup p { display: block; font-size: .82rem; color: var(--lifna-muted); }
-  .home-layout, .costs-layout, .heating-layout, .admin-layout { max-width: 880px; }
-  .home-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-  .home-layout > .page-header, .home-layout > .temperature-card, .home-layout > .plan-card, .home-layout > .suggestion { grid-column: 1 / -1; }
-  .summary-grid { gap: 18px; }
-  .device-stack { display: grid; gap: 12px; align-content: start; }
-  .temperature-card { min-height: 290px; }
-  .costs-layout, .heating-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-  .costs-layout > .page-header, .costs-layout > .segmented, .costs-layout > .cost-chart-card, .costs-layout > .breakdown-card, .heating-layout > .page-header, .heating-layout > .comfort-card, .heating-layout > .room-card, .heating-layout > .history-card { grid-column: 1 / -1; }
-  .cost-chart-card { padding: 28px 26px 18px; }
-  .cost-chart { min-height: 205px; }
-  .admin-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-  .admin-layout > .page-header, .admin-layout > .account-panel, .admin-layout > .admin-intro, .admin-layout > .admin-section { grid-column: 1 / -1; }
-}
-@media (min-width: 1024px) {
-  .app-header .top-nav { width: 208px; }
-  .app-shell { width: calc(100% - 208px) !important; max-width: none !important; padding-right: max(44px, calc((100vw - 208px - 1280px) / 2)); }
-  .home-layout, .costs-layout, .heating-layout, .admin-layout { width: 100%; max-width: 1280px !important; }
-  .home-layout { grid-template-columns: minmax(360px, .88fr) minmax(330px, 1fr); }
-  .home-layout > .temperature-card { grid-column: 1; grid-row: 2 / span 2; }
-  .home-layout > .summary-grid { grid-column: 2; grid-row: 2; }
-  .home-layout > .device-stack { grid-column: 2; grid-row: 3; }
-  .home-layout > .plan-card { grid-column: 1; grid-row: 4; }
-  .home-layout > .suggestion { grid-column: 2; grid-row: 4; }
-  .costs-layout { grid-template-columns: minmax(0, 1.3fr) minmax(310px, .7fr); }
-  .costs-layout > .segmented { grid-column: 1; }
-  .costs-layout > .cost-chart-card { grid-column: 1; }
-  .costs-layout > .breakdown-card { grid-column: 2; grid-row: 2 / span 2; }
-  .costs-layout > .forecast-card { grid-column: 1; }
-  .heating-layout { grid-template-columns: minmax(0, 1.25fr) minmax(320px, .75fr); }
-  .heating-layout > .comfort-card { grid-column: 1; }
-  .heating-layout > .room-card { grid-column: 1; }
-  .heating-layout > .history-card { grid-column: 1; }
-  .heating-layout > .efficiency-card { grid-column: 2; grid-row: 3; }
-  .heating-layout > .device-row { grid-column: 2; }
-}
-.live-today { background: var(--lifna-primary-soft); display: grid; gap: 10px; }
-.live-connection { display: grid; gap: 2px; }
-.live-connection b { color: var(--ink); }
-.live-connection span, .live-today small { color: var(--muted); font-size: .84rem; line-height: 1.4; }
+.account-panel button { min-height: 44px; }
 .octopus-form { display: grid; gap: 10px; margin-top: 14px; max-width: 460px; }
 .octopus-form label { display: grid; gap: 5px; color: var(--ink); font-weight: 700; }
-.octopus-form input { min-height: 44px; border: 1px solid #cbd5e1; border-radius: var(--lifna-radius-control); padding: 9px 10px; font: inherit; }
+.octopus-form input { min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--lifna-radius-control); padding: 9px 10px; font: inherit; }
 .octopus-form input:focus { outline: 3px solid rgb(109 40 217 / .25); outline-offset: 2px; border-color: var(--lifna-primary); }
 .octopus-form .primary-button { justify-self: start; min-height: 44px; }
-@media (min-width: 1024px) { .home-layout > .live-today { grid-column: 1 / -1; } }
-@media (max-width: 389px) { .top-nav button { padding-inline: 6px; font-size: .62rem; } .room-row small { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
-.live-home, .live-costs, .live-heating { display: grid; gap: 20px; }
-.live-home .card, .live-costs .card, .live-heating .card { margin: 0; }
-.live-home h3, .live-costs h3, .live-heating h3 { margin-top: 0; }
+.live-home, .live-heating { display: grid; gap: 20px; }
+.live-home .card, .live-heating .card { margin: 0; }
+.live-home h3, .live-heating h3 { margin-top: 0; }
 .household-questions { display: grid; gap: 4px; }
 .household-question { display: grid; gap: 8px; margin: 10px 0 0; padding: 14px 0 0; border: 0; border-top: 1px solid var(--lifna-border); min-width: 0; }
 .household-question legend { float: left; width: 100%; padding: 0; color: var(--lifna-text); font-weight: 750; }
 .household-question legend + * { clear: both; }
 .household-question small { color: var(--lifna-muted); margin-top: -4px; }
 .question-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.question-choices button { min-height: 40px; padding: 8px 13px; border: 1px solid var(--lifna-border); border-radius: 999px; background: #fff; color: var(--lifna-text); font: inherit; font-size: .88rem; cursor: pointer; }
-.question-choices button.selected { border: 2px solid var(--lifna-primary); padding: 7px 12px; background: var(--lifna-primary-soft); color: var(--lifna-primary-hover); font-weight: 700; }
+.question-choices button { min-height: 40px; padding: 8px 13px; border: 1px solid var(--lifna-border); border-radius: 999px; background: var(--surface); color: var(--lifna-text); font: inherit; font-size: .88rem; cursor: pointer; }
+.question-choices button.selected { border: 2px solid var(--lifna-primary); padding: 7px 12px; background: var(--lifna-primary-soft); color: var(--accent); font-weight: 700; }
 .question-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .question-row label { flex: 1 1 140px; }
 .household-question label:not(.question-check) { display: grid; gap: 5px; color: var(--lifna-text); font-size: .8rem; font-weight: 700; }
-.household-question input:not([type=checkbox]) { min-height: 44px; border: 1px solid #cbd5e1; border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: #fff; font: inherit; width: 100%; box-sizing: border-box; }
+.household-question input:not([type=checkbox]) { min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--lifna-radius-control); padding: 9px 10px; color: var(--lifna-text); background: var(--surface); font: inherit; width: 100%; box-sizing: border-box; }
 .household-question input:focus { outline: 3px solid rgb(109 40 217 / .25); outline-offset: 2px; border-color: var(--lifna-primary); }
 .question-check { display: flex; gap: 9px; align-items: center; color: var(--lifna-text); font-size: .88rem; }
 .question-check input { width: 18px; height: 18px; accent-color: var(--lifna-primary); }

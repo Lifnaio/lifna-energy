@@ -132,7 +132,7 @@ export function TemperatureChart({ data, comfort }: { data: Temperatures; comfor
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Inside, Vaillant setpoint and outdoor temperature over the last 24 hours${comfort ? `, with your ${temp(comfort.target_c)} comfort target shaded` : ''}`}
       onMouseMove={e => pick(e.clientX, e.currentTarget.getBoundingClientRect())} onMouseLeave={() => setHover(null)}
       onTouchStart={e => pick(e.touches[0].clientX, e.currentTarget.getBoundingClientRect())}>
-      <defs><linearGradient id="inside-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#7c3aed" stopOpacity=".18" /><stop offset="1" stopColor="#7c3aed" stopOpacity="0" /></linearGradient></defs>
+      <defs><linearGradient id="inside-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--chart-accent)" stopOpacity=".18" /><stop offset="1" stopColor="var(--chart-accent)" stopOpacity="0" /></linearGradient></defs>
       {ticks.map(t => <g key={t}><line className="grid" x1={left} x2={width - right} y1={y(t)} y2={y(t)} /><text className="tick" x={left - 8} y={y(t) + 4} textAnchor="end">{t}°</text></g>)}
       {hours.map((h, i) => <text key={i} className="tick" x={left + (width - left - right) * i / 4} y={height - 6} textAnchor={i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}>{h.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}</text>)}
       {area && <path d={area} fill="url(#inside-fill)" />}

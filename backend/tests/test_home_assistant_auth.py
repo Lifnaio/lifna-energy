@@ -48,6 +48,15 @@ class HomeAssistantSessionTests(unittest.TestCase):
     def test_no_user_header_means_no_sign_in(self):
         self.assertIsNone(main.home_assistant_session(request("172.30.32.2", {}), Response()))
 
+    def test_existing_session_says_whether_home_assistant_signs_it_in(self):
+        with mock.patch.object(main, "home_assistant_account_id", return_value=7):
+            self.assertTrue(main.signed_in_by_home_assistant(request("172.30.32.2", ADMIN), 7))
+            self.assertFalse(main.signed_in_by_home_assistant(request("172.30.32.2", ADMIN), 8))
+            self.assertFalse(main.signed_in_by_home_assistant(request("192.168.1.20", ADMIN), 7))
+            self.assertFalse(main.signed_in_by_home_assistant(request("172.30.32.2", {}), 7))
+            self.settings.home_assistant_auth = False
+            self.assertFalse(main.signed_in_by_home_assistant(request("172.30.32.2", ADMIN), 7))
+
 
 if __name__ == "__main__":
     unittest.main()

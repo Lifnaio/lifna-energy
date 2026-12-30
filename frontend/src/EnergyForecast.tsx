@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { readData, RouteLink } from './routing'
+import { Icon } from './ui'
 
 type HeatDay = { date: string; mean_c: number; min_c: number; max_c: number; degree_days: number; kwh: number; range_kwh: [number, number]; cost_gbp: string | null }
 type SolarDay = { date: string; rating: 'sunny' | 'mixed' | 'dull' | null; radiation_kwh_m2: number | null; sunshine_hours: number | null; kwh: number | null; value_gbp: string | null }
@@ -11,7 +12,7 @@ export type Forecast = {
 const money = (value: string | number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number(value))
 const weekday = (date: string) => new Date(date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })
 const RATING = { sunny: 'Sunny', mixed: 'Some sun', dull: 'Dull' }
-const ICON = { sunny: '☀', mixed: '⛅', dull: '☁' }
+const ICON = { sunny: 'solar', mixed: 'weather', dull: 'cloud' } as const
 
 export function HeatPumpForecast({ heating }: { heating: Forecast['heating'] }) {
   if (!heating) return null
@@ -35,7 +36,7 @@ export function SolarForecast({ solar }: { solar: Forecast['solar'] }) {
     <h3>Sunny days for solar · next 7 days</h3>
     {solar.best_day && <p>Best day: <b>{weekday(solar.best_day)}</b>{solar.week_kwh != null && ` · about ${solar.week_kwh.toFixed(0)} kWh expected this week`}</p>}
     <ol className="solar-days">{solar.days.map(day => <li key={day.date} className={day.rating ? `rating-${day.rating}` : ''}>
-      <b>{weekday(day.date)}</b><span className="sun-icon" aria-hidden="true">{day.rating ? ICON[day.rating] : '·'}</span>
+      <b>{weekday(day.date)}</b><span className="sun-icon" aria-hidden="true">{day.rating ? <Icon name={ICON[day.rating]} /> : '·'}</span>
       <span>{day.rating ? RATING[day.rating] : 'No data'}</span>
       <small>{day.sunshine_hours != null ? `${day.sunshine_hours.toFixed(1)} h sun` : ''}</small>
       {day.kwh != null && <small>~{day.kwh.toFixed(1)} kWh{day.value_gbp ? ` · ${money(day.value_gbp)}` : ''}</small>}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { readData, RouteLink, setFilter, useRoute } from './routing'
+import { readData, RouteLink } from './routing'
 import './octopus.css'
 import {TariffFallback,type Fallback} from './TariffFallback'
 import { HistoryImport, HistoricalCosts, DemandInsights } from './History'
@@ -101,22 +101,6 @@ export function TariffHistory(){
 
 
 export const OctopusCosts=HistoricalCosts
-export function LegacyOctopusCosts(){
- const route=useRoute(),period=['today','week','month'].includes(route.searchParams.get('period')||'')?route.searchParams.get('period')!:'today',date=route.searchParams.get('date')||''
- const {data,error,busy,load}=useSnapshot<Snapshot>(base+'/data?'+new URLSearchParams({period,...(date?{date}:{})}))
- const [message,setMessage]=useState('');const [requesting,setRequesting]=useState(false)
- const refresh=async()=>{if(requesting)return;setRequesting(true);try{const result=await action('/sync','POST');setMessage(result.message);await load()}catch(e){setMessage(e instanceof Error?e.message:'Could not request sync.')}finally{setRequesting(false)}}
- useEffect(()=>{if(!data?.status.configured)return;const timer=setInterval(()=>void load(),10000);return()=>clearInterval(timer)},[data?.status.configured,load])
- return <main className="octopus-costs"><header className="page-header"><h2>Your energy costs</h2><p>Historical supplier readings · published meter-rate estimate, not a bill.</p><button className="refresh-button" disabled={busy||requesting} onClick={refresh}>{busy||requesting?'Refreshing…':'Refresh latest data'}</button><p role="status">{message}</p></header>
- <div className="segmented" role="tablist" aria-label="Cost period">{['today','week','month'].map(value=><button role="tab" aria-selected={period===value} className={period===value?'selected':''} key={value} onClick={()=>setFilter('period',value)}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div><label className="cost-date">Report through date<input type="date" value={date} onChange={e=>setFilter('date',e.target.value)}/><small>Week starts Monday; month starts on the first. Dates use Europe/London.</small></label>
- {error&&<p role="alert">{error} <button onClick={load}>Retry</button></p>}
- {!data&&!error&&<p role="status">Loading stored readings…</p>}
- {data&&<><UpdateStatus status={data.status}/>{!data.costs.available?<section className="card"><h3>No supplier intervals for this period yet</h3><p>Missing readings are not zero. Initial sync runs in the background; supplier data may arrive a day or more late.</p><RouteLink href="/settings/integrations/octopus">Check Octopus connection</RouteLink></section>:<section className="card"><h3>{money(data.costs.net_gbp)}</h3><p>{data.costs.complete?'Estimated net cost':'Partial cost subtotal — not the full period cost'}</p><dl className="capability-grid"><div><dt>Import</dt><dd>{money(data.costs.import_gbp)} · {data.costs.import_kwh??'Unknown'} kWh</dd></div><div><dt>Standing charges</dt><dd>{money(data.costs.standing_gbp)}</dd></div><div><dt>Export income</dt><dd>−{money(data.costs.export_gbp)} · {data.costs.export_kwh??'Unknown'} kWh</dd></div></dl><p>{data.costs.received_intervals} of {data.costs.expected_intervals} expected intervals · {data.costs.priced_intervals} priced · {data.costs.complete?'Interval coverage complete':'Incomplete'}</p></section>}
- <section className="card"><h3>Daily breakdown</h3>{data.costs.daily.length?<div className="cost-table"><table><caption>GBP · available historical intervals, not forecasts</caption><thead><tr><th>Date</th><th>Import</th><th>Standing</th><th>Export income</th><th>Net estimate</th></tr></thead><tbody>{data.costs.daily.map(day=><tr key={day.date}><th>{day.date}{day.unpriced?' *':''}</th><td>{money(day.import)}</td><td>{money(day.standing)}</td><td>{money(day.export)}</td><td>{money(day.net)}</td></tr>)}</tbody></table></div>:<p>No historical charges have been retrieved.</p>}<details><summary>How this estimate is calculated</summary><ul>{data.costs.gaps.map(gap=><li key={gap}>{gap}</li>)}</ul><p>Import + standing charges − export income. Rewards and equipment energy flows are not added to meter totals.</p></details></section>
- <section className="card"><h3>Rewards are separate</h3><p>{data.rewards.message}</p><a href={data.rewards.manage_url} target="_blank" rel="noreferrer">Manage in Octopus ↗</a></section></>}
- </main>
-}
-
 export function OctopusHome(){
  const {data,error,load}=useSnapshot<Snapshot>(base+'/data')
  if(error)return <section className="card"><p>{error}</p><button onClick={load}>Retry energy data</button></section>

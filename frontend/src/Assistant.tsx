@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import './assistant.css'
 import { AssistantText } from './AssistantText'
 import { PlanSuggestions } from './PlanSuggestions'
+import { Icon } from './ui'
 
 type Turn = { role: 'user' | 'assistant'; content: string }
 type Briefing = { available: boolean; date?: string; summary?: string; suggestions?: { title: string; detail: string; area: string; estimated_benefit: string }[] }
@@ -84,7 +85,7 @@ export function Assistant() {
   const submit = (event: FormEvent) => { event.preventDefault(); void ask(draft) }
 
   return <>
-    {!open && <button className="assistant-launcher" onClick={() => setOpen(true)} aria-label="Ask the energy assistant"><span aria-hidden="true">✦</span> Ask</button>}
+    {!open && <button className="assistant-launcher" onClick={() => setOpen(true)} aria-label="Ask the energy assistant"><Icon name="sparkles" /> Ask</button>}
     {open && <section className="assistant-panel" role="dialog" aria-label="Energy assistant">
       <header>
         <div><b>Energy assistant</b><small>Learns how your home is used and suggests savings. It can't change any settings.</small></div>
